@@ -43,7 +43,7 @@ namespace TrackpadForceClick
                 try
                 {
                     return task != null && (bool)((dynamic)task).Enabled &&
-                        (package == null || SamePackage((string)((dynamic)task).Xml, package));
+                        (package == null || IsCurrentRegistration((string)((dynamic)task).Xml, executable, package, CurrentCopy(userSid)));
                 }
                 finally { Release(task); }
             }
@@ -58,6 +58,8 @@ namespace TrackpadForceClick
                 object previous = scheduler.GetManagedTask(userSid, kind, out previousExecutable);
                 try
                 {
+                    if (previous != null)
+                        RequireCurrentRegistration((string)((dynamic)previous).Xml, previousExecutable, userSid);
                     // Publish a complete, protected payload before the scheduler can see it.
                     // An update only switches the task; a running tray can keep its old image.
                     string executable = PrepareRuntime(userSid, sourceExe);
@@ -79,7 +81,11 @@ namespace TrackpadForceClick
                 string executable;
                 object task = scheduler.GetManagedTask(userSid, kind, out executable);
                 if (task == null) return;
-                try { scheduler.Folder.DeleteTask(TaskName(userSid, kind), 0); }
+                try
+                {
+                    RequireCurrentRegistration((string)((dynamic)task).Xml, executable, userSid);
+                    scheduler.Folder.DeleteTask(TaskName(userSid, kind), 0);
+                }
                 finally { Release(task); }
                 // A tray launched by the task may still be using its protected payload.
             }
@@ -195,9 +201,9 @@ namespace TrackpadForceClick
             }
         }
 
-        internal static string TaskName(string userSid, ElevatedTaskKind kind = ElevatedTaskKind.Logon, bool legacy = false)
+        internal static string TaskName(string userSid, ElevatedTaskKind kind = ElevatedTaskKind.Logon)
         {
-            string prefix = (legacy ? "TrackpadForceClick" : "UnifiedPeek") + (kind == ElevatedTaskKind.Manual ? "-Manual-" : "-");
+            string prefix = kind == ElevatedTaskKind.Manual ? "UnifiedPeek-Manual-" : "UnifiedPeek-";
             return prefix + new SecurityIdentifier(userSid).Value;
         }
 
@@ -277,16 +283,16 @@ namespace TrackpadForceClick
                 }
             }
 
-            internal object GetManagedTask(string userSid, ElevatedTaskKind kind, out string executable, bool legacy = false)
+            internal object GetManagedTask(string userSid, ElevatedTaskKind kind, out string executable)
             {
                 executable = null;
                 object task;
-                try { task = Folder.GetTask(TaskName(userSid, kind, legacy)); }
+                try { task = Folder.GetTask(TaskName(userSid, kind)); }
                 catch (FileNotFoundException) { return null; }
                 catch (COMException e) { if (e.ErrorCode == FileNotFound) return null; throw; }
                 try
                 {
-                    if (!MatchesTask((string)((dynamic)task).Xml, userSid, kind, out executable, legacy) ||
+                    if (!MatchesTask((string)((dynamic)task).Xml, userSid, kind, out executable) ||
                         (kind == ElevatedTaskKind.Manual && !MatchesManualTaskSecurity(
                             (string)((dynamic)task).GetSecurityDescriptor(OwnerAndDaclInformation), userSid)))
                         throw new InvalidOperationException("发现同名的启动任务，无法确认任务的内容和权限。");
@@ -338,7 +344,7 @@ namespace TrackpadForceClick
                 (userRights & genericReadAndExecute) == genericReadAndExecute;
         }
 
-        internal static bool MatchesTask(string taskXml, string userSid, ElevatedTaskKind kind, out string executablePath, bool legacy = false)
+        internal static bool MatchesTask(string taskXml, string userSid, ElevatedTaskKind kind, out string executablePath)
         {
             executablePath = null;
             var xml = new XmlDocument { XmlResolver = null };
@@ -362,23 +368,23 @@ namespace TrackpadForceClick
                 return false;
             string path = Text(exec, "t:Command", ns);
             string payload;
-            if (!MatchesProtectedExecutable(path, userSid, out payload, legacy) ||
+            if (!MatchesProtectedExecutable(path, userSid, out payload) ||
                 !string.Equals(Text(exec, "t:WorkingDirectory", ns), payload, StringComparison.OrdinalIgnoreCase))
                 return false;
             executablePath = path;
             return true;
         }
 
-        private static bool MatchesProtectedExecutable(string executable, string userSid, out string payload, bool legacy = false)
+        private static bool MatchesProtectedExecutable(string executable, string userSid, out string payload)
         {
             payload = null;
             if (string.IsNullOrEmpty(executable) || !Path.IsPathRooted(executable) ||
                 !string.Equals(executable, Path.GetFullPath(executable), StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(Path.GetFileName(executable), legacy ? "TrackpadForceClick.exe" : ExecutableName, StringComparison.OrdinalIgnoreCase))
+                !string.Equals(Path.GetFileName(executable), ExecutableName, StringComparison.OrdinalIgnoreCase))
                 return false;
             payload = Path.GetDirectoryName(executable);
             return IsPayloadId(Path.GetFileName(payload)) &&
-                string.Equals(Path.GetDirectoryName(payload), UserRuntimeRoot(userSid, legacy), StringComparison.OrdinalIgnoreCase);
+                string.Equals(Path.GetDirectoryName(payload), UserRuntimeRoot(userSid), StringComparison.OrdinalIgnoreCase);
         }
 
         private static string Text(XmlNode node, string path, XmlNamespaceManager ns)
@@ -407,9 +413,9 @@ namespace TrackpadForceClick
             }
         }
 
-        internal static string UserRuntimeRoot(string userSid, bool legacy = false)
+        private static string UserRuntimeRoot(string userSid)
         {
-            return Path.Combine(ProgramFilesRoot(), legacy ? "TrackpadForceClick Login Startup" : RuntimeFolderName, new SecurityIdentifier(userSid).Value);
+            return Path.Combine(ProgramFilesRoot(), RuntimeFolderName, new SecurityIdentifier(userSid).Value);
         }
 
         private static string ProgramFilesRoot()

@@ -508,7 +508,7 @@ namespace TrackpadForceClick
                 appliedStartup = LoginStartup.Read();
                 var saved = PortableData.LoadStartup(PortableData.Startup);
                 if (saved != null && saved.Logon && !appliedStartup.Logon)
-                    generalStatus.Text = "登录启动尚未指向当前便携目录。如需启用，请重新勾选登录启动。";
+                    generalStatus.Text = "登录启动未指向当前便携包。请先按 README.md 核对旧登记，再重新开启登录启动。";
             }
             catch (Exception e) { appliedStartup = null; generalStatus.Text = status.Text = "无法读取启动设置：" + e.Message; }
             SyncStartupOptions();
@@ -529,9 +529,9 @@ namespace TrackpadForceClick
             if ((!appliedStartup.Logon && desired.Logon) || (!appliedStartup.Administrator && desired.Administrator))
             {
                 string detail = desired.Administrator ?
-                    "管理员启动会在任务计划程序中保存授权，并在 Program Files 中存放受保护的程序副本。更新版本后可能会有多份副本。" :
+                    "管理员启动会在任务计划程序中保存授权，并在 Program Files 中存放受保护的程序副本。" :
                     "登录启动会在当前账户的注册表 Run 项中记录程序路径。";
-                if (MessageBox.Show(this, detail + "\n\n直接移动或删除便携包会留下这些项目。请先使用“移除启动项与管理员授权”，再从托盘退出。\n\n继续启用吗？",
+                if (MessageBox.Show(this, detail + "\n\n直接移动、覆盖或删除便携包可能留下这些项目。请先使用“移除启动项与管理员授权”，再从托盘退出。\n\n继续启用吗？",
                     "启动与权限", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 {
                     SyncStartupOptions();

@@ -158,7 +158,7 @@ namespace TrackpadForceClick
             overview.Group(penSwitch);
             overview.Plain(previewSummary);
             overview.Section("启动与权限");
-            var moving = Note("登录自启会在 Windows 登记启动项。管理员启动还会创建计划任务，并将程序副本存入 Program Files。直接搬走或删除便携包会留下这些项目，请先点下方按钮移除。");
+            var moving = Note("登录自启会登记启动项。管理员启动还会创建计划任务和 Program Files 下的受保护副本。直接移动或删除会留下这些项目，请先移除本包的启动项与授权。");
             moving.Name = "PortableStartupNotice";
             moving.ForeColor = SettingsTheme.Warning;
             cleanupStartup.Click += delegate {

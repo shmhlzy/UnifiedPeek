@@ -34,7 +34,7 @@ namespace TrackpadForceClick
 
         internal static StartupOptions LoadStartup(string path)
         {
-            SettingsFile.VerifyPath(path);
+            SettingsFile.VerifyPath(path, true);
             if (!File.Exists(path)) return null;
             if (new FileInfo(path).Length > 256) return null;
             var lines = File.ReadAllLines(path);
@@ -47,12 +47,12 @@ namespace TrackpadForceClick
         {
             if (options == null)
             {
-                SettingsFile.VerifyPath(path);
+                SettingsFile.VerifyPath(path, true);
                 if (File.Exists(path)) File.Delete(path);
                 return;
             }
             SettingsFile.WriteLines(path, new[] { options.Logon ? "Logon=1" : "Logon=0",
-                                                   options.Administrator ? "Administrator=1" : "Administrator=0" });
+                                                   options.Administrator ? "Administrator=1" : "Administrator=0" }, true);
         }
     }
 }

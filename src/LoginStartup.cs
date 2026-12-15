@@ -159,7 +159,7 @@ namespace TrackpadForceClick
                 if (process.ExitCode == WrongAccount)
                     throw new InvalidOperationException("管理员启动只能由当前 Windows 账户授权。");
                 if (process.ExitCode != 0)
-                    throw new InvalidOperationException("未能更新管理员启动任务。请检查任务计划程序是否可用，或安装位置是否可写。");
+                    throw new InvalidOperationException("未能更新管理员启动任务。请核对是否有其他便携包的任务，并检查任务计划程序和目录权限。");
             }
         }
 
@@ -206,8 +206,8 @@ namespace TrackpadForceClick
         {
             RegistryValue previousRun = ReadValue(RunKey, StartupName);
             if (previousRun.Value != null && (previousRun.Kind != RegistryValueKind.String ||
-                !IsOwnedCommand(StartupName, previousRun.Value as string)))
-                throw new InvalidOperationException("同名启动项与 UnifiedPeek 不符，已保留原项。");
+                !IsOwnedCommand(PortableData.Executable, previousRun.Value as string)))
+                throw new InvalidOperationException("已有其他路径的登录启动项，已保留。请按 README.md 核对后再设置。");
             StartupOptions previousPreference = PortableData.LoadStartup(PortableData.Startup);
             bool manual = previousPreference != null && previousPreference.Administrator;
             StartupOptions prior = ReadOptions(HasElevatedTask(sid, manual), previousRun.Value != null, manual);
@@ -216,14 +216,9 @@ namespace TrackpadForceClick
                 throw new UnauthorizedAccessException("更新管理员启动任务需要当前账户授权。");
             bool hadManualTask = needsElevation && ElevatedLoginTask.Exists(sid, ElevatedTaskKind.Manual);
 
-            // A different portable copy may have registered the account's tasks.
-            // Explicitly binding this copy must update both the payload and the source path.
-            if (desired.Administrator && hadManualTask &&
-                !ElevatedLoginTask.Exists(sid, ElevatedTaskKind.Manual, PortableData.Executable))
-                ElevatedLoginTask.Register(sid, executable, ElevatedTaskKind.Manual);
-            if (desired.Mode == LoginStartupMode.Elevated && prior.Mode == LoginStartupMode.Elevated &&
-                !ElevatedLoginTask.Exists(sid, ElevatedTaskKind.Logon, PortableData.Executable))
-                ElevatedLoginTask.Register(sid, executable);
+            if ((hadManualTask && !ElevatedLoginTask.Exists(sid, ElevatedTaskKind.Manual, PortableData.Executable)) ||
+                (prior.Mode == LoginStartupMode.Elevated && !ElevatedLoginTask.Exists(sid, ElevatedTaskKind.Logon, PortableData.Executable)))
+                throw new InvalidOperationException("同名任务不属于当前便携包。请按 README.md 核对后再设置。");
             ApplyManualMode(hadManualTask, desired.Administrator,
                 delegate { ElevatedLoginTask.Register(sid, executable, ElevatedTaskKind.Manual); },
                 delegate { ElevatedLoginTask.Remove(sid, ElevatedTaskKind.Manual); }, delegate {

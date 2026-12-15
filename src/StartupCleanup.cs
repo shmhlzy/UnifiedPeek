@@ -50,20 +50,18 @@ namespace TrackpadForceClick
 
     internal sealed class CleanupReview
     {
-        internal readonly string Name;
         internal readonly CleanupPlan User = new CleanupPlan();
         internal CleanupPlan Protected = new CleanupPlan();
-        internal CleanupReview(string name) { Name = name; }
         internal bool CanRemove { get { return User.Items.Count + Protected.Items.Count > 0; } }
         internal bool HasWarnings { get { return User.Skipped.Count + Protected.Skipped.Count > 0; } }
 
         internal string Summary()
         {
             var lines = User.Items.Concat(Protected.Items).Select(s => "•  " + s).ToList();
-            if (lines.Count == 0) lines.Add("未发现可移除的启动登记或副本。");
+            if (lines.Count == 0) lines.Add("当前便携包没有可移除的启动项、授权或副本。");
             if (HasWarnings)
             {
-                lines.Add("\r\n以下项目无法确认，将保留不动");
+                lines.Add("\r\n以下项目将保留");
                 lines.AddRange(User.Skipped.Concat(Protected.Skipped));
             }
             return string.Join("\r\n", lines);
@@ -72,29 +70,13 @@ namespace TrackpadForceClick
 
     internal static partial class LoginStartup
     {
-        internal static readonly string[] CleanupNames = {
-            StartupName, "TrackpadForceClick", "KeyboardPeek", "SurfacePenPeek", "TrackpadPeek"
-        };
         private const string ApprovalKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-        private const string LegacyPreference = "LaunchAsAdministrator";
         private const string CleanupArgument = "--remove-startup";
 
-        internal static bool IsOwnedCommand(string name, string command)
+        internal static bool IsOwnedCommand(string package, string command)
         {
-            const string suffix = "\" --tray";
-            if (!CleanupNames.Contains(name) || string.IsNullOrEmpty(command) ||
-                command.Length <= suffix.Length + 1 || command[0] != '"' ||
-                !command.EndsWith(suffix, StringComparison.Ordinal)) return false;
-            string exe = command.Substring(1, command.Length - suffix.Length - 1);
-            try
-            {
-                return exe.IndexOf('"') < 0 && Path.IsPathRooted(exe) &&
-                    string.Equals(Path.GetFullPath(exe), exe, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(Path.GetFileName(exe), name + ".exe", StringComparison.OrdinalIgnoreCase);
-            }
-            catch (ArgumentException) { return false; }
-            catch (IOException) { return false; }
-            catch (NotSupportedException) { return false; }
+            return !string.IsNullOrEmpty(package) &&
+                string.Equals(command, "\"" + package + "\" --tray", StringComparison.OrdinalIgnoreCase);
         }
 
         private static string RegistryIdentity(RegistryValue value)
@@ -115,90 +97,57 @@ namespace TrackpadForceClick
             });
         }
 
-        private static CleanupPlan InspectMachine(string name)
+        internal static CleanupReview Inspect()
         {
-            if (name == StartupName || name == "TrackpadForceClick")
-                return ElevatedLoginTask.InspectProtected(CurrentSid(), name != StartupName);
-            return new CleanupPlan();
-        }
-
-        internal static CleanupReview Inspect(string name)
-        {
-            if (!CleanupNames.Contains(name)) throw new ArgumentException("未知程序。");
-            var report = new CleanupReview(name);
+            var report = new CleanupReview();
             var plan = report.User;
             try
             {
-                var run = ReadValue(RunKey, name);
-                bool owned = run.Kind == RegistryValueKind.String && IsOwnedCommand(name, run.Value as string);
-                if (owned) IncludeValue(plan, "登录启动  " + run.Value, RunKey, name, run);
-                else if (run.Value != null) plan.Skip("同名 Run 命令与程序不符，保留该命令和启动状态。");
-                if (owned || run.Value == null)
+                var run = ReadValue(RunKey, StartupName);
+                if (run.Kind == RegistryValueKind.String && IsOwnedCommand(PortableData.Executable, run.Value as string))
                 {
-                    var state = ReadValue(ApprovalKey, name);
+                    IncludeValue(plan, "登录启动  " + run.Value, RunKey, StartupName, run);
+                    // StartupApproved has no path. Only associate it with a verified Run command.
+                    var state = ReadValue(ApprovalKey, StartupName);
                     if (state.Kind == RegistryValueKind.Binary && state.Value is byte[])
-                        IncludeValue(plan, "任务管理器启动状态  " + name, ApprovalKey, name, state);
+                        IncludeValue(plan, "任务管理器中的启动状态", ApprovalKey, StartupName, state);
                     else if (state.Value != null) plan.Skip("启动状态格式无法确认。");
                 }
+                else if (run.Value != null)
+                    plan.Skip("同名启动命令与本包不符，已保留该命令及启动状态。");
             }
             catch (Exception ex) { plan.Skip("无法读取登录启动项，" + ex.Message); }
-            if (name == StartupName || name == "TrackpadForceClick")
+            report.Protected = ElevatedLoginTask.InspectProtected(CurrentSid());
+            try
             {
-                try
+                string path = PortableData.Startup;
+                var pref = PortableData.LoadStartup(path);
+                if (pref != null)
                 {
-                    string path = @"Software\" + name;
-                    var flag = ReadValue(path, LegacyPreference);
-                    if (flag.Kind == RegistryValueKind.DWord && ((int)flag.Value == 0 || (int)flag.Value == 1))
-                        IncludeValue(plan, "旧版管理员启动偏好  " + LegacyPreference, path, LegacyPreference, flag);
-                    else if (flag.Value != null) plan.Skip("旧版管理员启动偏好格式无法确认。");
-                    using (var key = Registry.CurrentUser.OpenSubKey(path))
-                    {
-                        if (key != null && key.SubKeyCount == 0 && (key.ValueCount == 0 ||
-                            (key.ValueCount == 1 && flag.Kind == RegistryValueKind.DWord && flag.Value != null)))
-                            plan.Add("旧版设置键（仅在为空时移除）  HKCU\\" + path, path, delegate {
-                                using (var current = Registry.CurrentUser.OpenSubKey(path))
-                                    if (current == null || current.SubKeyCount != 0 || current.ValueCount != 0) return;
-                                Registry.CurrentUser.DeleteSubKey(path, false);
-                            });
-                    }
+                    plan.Add("本包的启动偏好  config\\startup.txt", path + pref.Logon + pref.Administrator, delegate {
+                        var current = PortableData.LoadStartup(path);
+                        if (current == null || current.Logon != pref.Logon || current.Administrator != pref.Administrator)
+                            throw new IOException("启动偏好已变更。");
+                        PortableData.SaveStartup(path, null);
+                    });
                 }
-                catch (Exception ex) { plan.Skip("无法读取旧版偏好，" + ex.Message); }
-                report.Protected = InspectMachine(name);
+                else if (File.Exists(path)) plan.Skip("config\\startup.txt 格式无法识别。");
             }
-            if (name == StartupName)
-            {
-                try
-                {
-                    string path = PortableData.Startup;
-                    var pref = PortableData.LoadStartup(path);
-                    if (pref != null)
-                    {
-                        plan.Add("本便携包启动偏好  config\\startup.txt", path + pref.Logon + pref.Administrator, delegate {
-                            var current = PortableData.LoadStartup(path);
-                            if (current == null || current.Logon != pref.Logon || current.Administrator != pref.Administrator)
-                                throw new IOException("启动偏好已变更。");
-                            PortableData.SaveStartup(path, null);
-                        });
-                    }
-                    else if (File.Exists(path)) plan.Skip("config\\startup.txt 格式无法识别。");
-                }
-                catch (Exception ex) { plan.Skip("无法读取本包启动偏好，" + ex.Message); }
-            }
+            catch (Exception ex) { plan.Skip("无法读取本包启动偏好，" + ex.Message); }
             return report;
         }
 
-        // The elevated helper accepts only a fixed app, the caller's SID and a digest.
+        // The elevated helper accepts only the caller's SID and a digest, never a product selector.
         // It never accepts a file path, task name, registry path or command.
         private static bool RunCleanupHelper(string[] args)
         {
             Environment.ExitCode = WrongAccount;
-            if (args.Length != 4 || !MatchesElevatedAccount(args[1]) ||
-                (args[2] != StartupName && args[2] != "TrackpadForceClick") || args[3].Length != 64) return true;
+            if (args.Length != 3 || !MatchesElevatedAccount(args[1]) || args[2].Length != 64) return true;
             try
             {
-                var fresh = InspectMachine(args[2]);
-                if (fresh.Digest() != args[3]) { Environment.ExitCode = 4; return true; }
-                fresh.Execute(args[3]);
+                var fresh = ElevatedLoginTask.InspectProtected(args[1]);
+                if (fresh.Digest() != args[2]) { Environment.ExitCode = 4; return true; }
+                fresh.Execute(args[2]);
                 Environment.ExitCode = 0;
             }
             catch (Exception e) { Debug.WriteLine(e); Environment.ExitCode = UpdateFailed; }
@@ -207,9 +156,8 @@ namespace TrackpadForceClick
 
         internal static async Task RemoveAsync(CleanupReview confirmed)
         {
-            string name = confirmed.Name;
             string expected = confirmed.Protected.Digest();
-            var fresh = await Task.Run(() => Inspect(name));
+            var fresh = await Task.Run(() => Inspect());
             if (fresh.Protected.Digest() != expected || fresh.User.Digest() != confirmed.User.Digest())
                 throw new IOException("启动项或副本有变动，请重新检查。");
             var failures = new List<string>();
@@ -217,7 +165,7 @@ namespace TrackpadForceClick
             {
                 if (!IsAdministrator)
                 {
-                    string args = CleanupArgument + " " + CurrentSid() + " " + name + " " + expected;
+                    string args = CleanupArgument + " " + CurrentSid() + " " + expected;
                     using (var process = StartElevated(PortableData.Executable, args, true))
                     {
                         await Task.Run(() => process.WaitForExit());

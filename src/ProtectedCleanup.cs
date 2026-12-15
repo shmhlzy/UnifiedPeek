@@ -11,13 +11,39 @@ namespace TrackpadForceClick
 {
     internal static partial class ElevatedLoginTask
     {
-        private static string TaskSnapshot(string sid, ElevatedTaskKind kind, bool legacy, string expected)
+        // Registration uses the package path and an ordered digest of the EXE and runtime.
+        // Derive one exact directory. Never search the account's other versions.
+        private static string CurrentCopy(string sid)
+        {
+            string source = PortableData.Executable;
+            SurfacePenPeek.SettingsFile.VerifyPath(source, true);
+            string id = HashPayload(RuntimeFiles(source), true);
+            string dir = Path.Combine(UserRuntimeRoot(sid), id);
+            string running;
+            if (MatchesProtectedExecutable(typeof(ElevatedLoginTask).Assembly.Location, sid, out running) &&
+                !string.Equals(dir, running, StringComparison.OrdinalIgnoreCase))
+                throw new IOException("便携包已更新，请退出托盘并从当前目录重新打开。");
+            return dir;
+        }
+
+        internal static bool IsCurrentRegistration(string xml, string executable, string package, string dir)
+        {
+            return SamePackage(xml, package) &&
+                string.Equals(executable, Path.Combine(dir, ExecutableName), StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void RequireCurrentRegistration(string xml, string executable, string sid)
+        {
+            if (!IsCurrentRegistration(xml, executable, PortableData.Executable, CurrentCopy(sid)))
+                throw new InvalidOperationException("同名任务不属于当前便携包。请按 README.md 核对后再设置。");
+        }
+
+        private static string TaskSnapshot(string sid, ElevatedTaskKind kind, string expected, out string exe)
         {
             VerifyCurrentUser(sid, expected != null);
             using (var scheduler = new Scheduler())
             {
-                string exe;
-                object task = scheduler.GetManagedTask(sid, kind, out exe, legacy);
+                object task = scheduler.GetManagedTask(sid, kind, out exe);
                 if (task == null) return null;
                 try
                 {
@@ -25,7 +51,8 @@ namespace TrackpadForceClick
                     if (expected != null)
                     {
                         if (xml != expected) throw new IOException("任务已改变，请重新检查。");
-                        scheduler.Folder.DeleteTask(TaskName(sid, kind, legacy), 0);
+                        RequireCurrentRegistration(xml, exe, sid);
+                        scheduler.Folder.DeleteTask(TaskName(sid, kind), 0);
                     }
                     return xml;
                 }
@@ -33,84 +60,88 @@ namespace TrackpadForceClick
             }
         }
 
-        internal static CleanupPlan InspectProtected(string sid, bool legacy)
+        internal static CleanupPlan InspectProtected(string sid)
         {
             VerifyCurrentUser(sid, false);
             var result = new CleanupPlan();
-            bool knownTasks = true;
+            string dir;
+            try { dir = CurrentCopy(sid); }
+            catch (Exception e)
+            {
+                result.Skip("无法核实当前程序和组件，已保留管理员任务与副本。" + e.Message);
+                return result;
+            }
+            bool canRemoveCopy = true;
             foreach (var kind in new[] { ElevatedTaskKind.Logon, ElevatedTaskKind.Manual })
             {
-                string name = TaskName(sid, kind, legacy);
                 try
                 {
-                    string xml = TaskSnapshot(sid, kind, legacy, null);
+                    string exe;
+                    string xml = TaskSnapshot(sid, kind, null, out exe);
                     if (xml == null) continue;
-                    string source = TaskPackage(xml);
+                    if (!IsCurrentRegistration(xml, exe, PortableData.Executable, dir))
+                    {
+                        // A second package can share our content hash. Its task must keep that copy.
+                        if (string.Equals(Path.GetDirectoryName(exe), dir, StringComparison.OrdinalIgnoreCase))
+                            canRemoveCopy = false;
+                        result.Skip("同名任务与当前路径或程序内容不符，已保留。详情见 README.md。");
+                        continue;
+                    }
                     result.Add((kind == ElevatedTaskKind.Manual ? "手动管理员授权" : "管理员登录任务") +
-                        "  " + name + (source == null ? "" : "\r\n    " + source), xml,
-                        delegate { TaskSnapshot(sid, kind, legacy, xml); });
+                        "  " + TaskName(sid, kind), xml, delegate {
+                            string ignored;
+                            TaskSnapshot(sid, kind, xml, out ignored);
+                        });
                 }
                 catch (Exception ex)
                 {
-                    knownTasks = false;
-                    result.Skip(name + " 无法核实，" + ex.Message);
+                    canRemoveCopy = false;
+                    result.Skip("无法核实管理员任务，已保留相关副本。" + ex.Message);
                 }
             }
-            string root = UserRuntimeRoot(sid, legacy);
+            if (!canRemoveCopy) return result;
+            string root = UserRuntimeRoot(sid);
             try
             {
-                if (!PresentDirectory(root)) return result;
-                if (!knownTasks)
+                if (!PresentDirectory(dir)) return result;
+                VerifyRoot(root);
+                string id = Path.GetFileName(dir);
+                var files = ReadCopy(dir, id, ValidateDirectory, ValidateProtectedFile);
+                if (FileVersionInfo.GetVersionInfo(files[0]).ProductName != "UnifiedPeek")
+                    throw new IOException("程序名称不匹配。");
+                if (string.Equals(files[0], typeof(ElevatedLoginTask).Assembly.Location, StringComparison.OrdinalIgnoreCase))
                 {
-                    result.Skip("计划任务尚未核实，保留 " + root);
+                    result.Skip("托盘正在使用本包的副本。请退出托盘，按住 Shift 双击本包中的 UnifiedPeek.exe 再移除。");
                     return result;
                 }
-                VerifyRoot(root);
-                string[] entries = Directory.GetFileSystemEntries(root);
-                Array.Sort(entries, StringComparer.Ordinal);
-                foreach (string dir in entries)
-                {
-                    try
+                result.Add("当前程序的受保护副本\r\n    " + dir, dir, delegate {
+                    VerifyCurrentUser(sid, true);
+                    VerifyRoot(root);
+                    if (CurrentCopy(sid) != dir) throw new IOException("便携包内容已改变，请重新检查。");
+                    foreach (var kind in new[] { ElevatedTaskKind.Logon, ElevatedTaskKind.Manual })
                     {
-                        string id = Path.GetFileName(dir);
-                        if (!IsPayloadId(id)) throw new IOException("目录名不符合旧版规则。");
-                        var files = ReadCopy(dir, legacy, ValidateDirectory, ValidateProtectedFile);
-                        var version = FileVersionInfo.GetVersionInfo(files[0]);
-                        if (version.ProductName != (legacy ? "Trackpad ForceClick" : "UnifiedPeek"))
-                            throw new IOException("程序名称不匹配。");
-                        if (string.Equals(files[0], typeof(ElevatedLoginTask).Assembly.Location, StringComparison.OrdinalIgnoreCase))
-                        {
-                            result.Skip("当前托盘正在使用 " + version.ProductVersion +
-                                " 的副本。请从托盘退出，按住 Shift 双击便携包中的 UnifiedPeek.exe，再移除。");
-                            continue;
-                        }
-                        result.Add("受保护副本  " + version.ProductVersion + "  ·  " + id.Substring(0,12),
-                            dir, delegate {
-                                VerifyCurrentUser(sid, true);
-                                VerifyRoot(root);
-                                // A failed removal or a newly registered task must keep its runtime.
-                                foreach (var kind in new[] { ElevatedTaskKind.Logon, ElevatedTaskKind.Manual })
-                                    if (TaskSnapshot(sid, kind, legacy, null) != null)
-                                        throw new IOException("仍有计划任务，已保留副本。");
-                                DeleteCopy(dir, legacy, ValidateDirectory, ValidateProtectedFile);
-                            });
+                        string exe;
+                        if (TaskSnapshot(sid, kind, null, out exe) != null &&
+                            string.Equals(Path.GetDirectoryName(exe), dir, StringComparison.OrdinalIgnoreCase))
+                            throw new IOException("仍有计划任务使用该副本，已保留。");
                     }
-                    catch (Exception e) { result.Skip(dir + "  " + e.Message); }
-                }
-                if (entries.Length == 0 || result.Skipped.Count == 0)
-                {
-                    result.Add("副本目录（仅在清空后移除）\r\n    " + root, root, delegate {
-                        VerifyCurrentUser(sid, true);
-                        VerifyRoot(root);
-                        if (Directory.GetFileSystemEntries(root).Length != 0) return;
-                        Directory.Delete(root, false);
-                        string parent = Path.GetDirectoryName(root);
-                        if (Directory.GetFileSystemEntries(parent).Length == 0) Directory.Delete(parent, false);
-                    });
-                }
+                    DeleteCopy(dir, id, ValidateDirectory, ValidateProtectedFile);
+                    // Only prune empty containers after removing this exact copy.
+                    if (RemoveEmptyDirectory(root)) RemoveEmptyDirectory(Path.GetDirectoryName(root));
+                });
             }
-            catch (Exception e) { result.Skip(root + "  " + e.Message); }
+            catch (Exception e) { result.Skip("无法确认本包的受保护副本，已保留。" + e.Message); }
             return result;
+        }
+
+        private static bool RemoveEmptyDirectory(string path)
+        {
+            try { Directory.Delete(path, false); return true; }
+            catch (IOException ex)
+            {
+                if ((ex.HResult & 0xffff) == 145) return false; // ERROR_DIR_NOT_EMPTY
+                throw;
+            }
         }
 
         private static void VerifyRoot(string root)
@@ -138,17 +169,16 @@ namespace TrackpadForceClick
             CheckProtection(File.GetAccessControl(path, AccessControlSections.Access | AccessControlSections.Owner), path);
         }
 
-        // Historical bundles contain the application, optionally the CAD set, then the 7-Zip pair.
         // Only inspect those two nested folders. Never follow links or recursively delete a tree.
-        internal static List<string> ReadCopy(string dir, bool legacy, Action<string> checkDir, Action<string> checkFile)
+        internal static List<string> ReadCopy(string dir, string expectedId, Action<string> checkDir, Action<string> checkFile)
         {
             string id = Path.GetFileName(dir);
-            if (!IsPayloadId(id)) throw new IOException("副本目录名称无效。");
+            if (!IsPayloadId(id) || id != expectedId) throw new IOException("副本目录名称无效。");
             var files = new List<string>();
-            var names = new List<string> { legacy ? "TrackpadForceClick.exe" : ExecutableName };
+            var names = new List<string> { ExecutableName };
             RejectReparsePoint(dir);
             checkDir(dir);
-            if (File.Exists(Path.Combine(dir, CadFiles[0]))) names.AddRange(CadFiles);
+            names.AddRange(CadFiles);
             foreach (string name in names) files.Add(Path.Combine(dir, name));
             string tools = Path.Combine(dir, "tools");
             if (PresentDirectory(tools))
@@ -188,16 +218,16 @@ namespace TrackpadForceClick
                 throw new IOException("目录中存在额外文件或缺少组件。");
         }
 
-        internal static void DeleteCopy(string dir, bool legacy, Action<string> checkDir, Action<string> checkFile)
+        internal static void DeleteCopy(string dir, string expectedId, Action<string> checkDir, Action<string> checkFile)
         {
-            var files = ReadCopy(dir, legacy, checkDir, checkFile);
+            var files = ReadCopy(dir, expectedId, checkDir, checkFile);
             if (string.Equals(files[0], typeof(ElevatedLoginTask).Assembly.Location, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("当前托盘正在使用这份副本。请从托盘退出，再从便携包打开并重新移除。");
             // Do not start deleting a set if one of its components is already in use.
             foreach (string file in files)
                 using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None)) { }
             foreach (string file in files) File.Delete(file);
-            if (files.Count == 3 || files.Count == CadFiles.Length + 3)
+            if (files.Count == CadFiles.Length + 3)
             {
                 Directory.Delete(Path.Combine(dir, ZipDirectory), false);
                 Directory.Delete(Path.Combine(dir, "tools"), false);
