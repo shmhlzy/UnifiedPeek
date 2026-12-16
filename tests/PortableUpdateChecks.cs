@@ -35,6 +35,29 @@ namespace TrackpadForceClick
             string response="{\"tag_name\":\"v9.10.1\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"size\":4321,\"name\":\""+
                 ReleaseFeed.PackageName+"\",\"digest\":\"sha256:"+new string('a',64)+"\",\"browser_download_url\":\""+
                 ReleaseFeed.Repo+"/releases/download/v9.10.1/"+ReleaseFeed.PackageName+"\"}]}";
+            int owner;
+            string[] fields=StandardUpdateLauncher.Arguments(Guid.NewGuid().ToString("N"),123).Split(' ');
+            Assert(StandardUpdateLauncher.ReadArguments(fields,LoginStartup.CurrentSid(),out owner) && owner==123,"same-user handoff");
+            Assert(!StandardUpdateLauncher.ReadArguments(fields,"other-account",out owner),"reject other account");
+            Assert(!StandardUpdateLauncher.ReadArguments(fields.Concat(new[]{"extra"}).ToArray(),LoginStartup.CurrentSid(),out owner),"no extra args");
+            fields[3]="-1";
+            Assert(!StandardUpdateLauncher.ReadArguments(fields,LoginStartup.CurrentSid(),out owner),"no negative PID");
+            fields[3]="123";fields[1]="bad id";
+            Assert(!StandardUpdateLauncher.ReadArguments(fields,LoginStartup.CurrentSid(),out owner),"reject malformed id");
+            string session=Guid.NewGuid().ToString("N");
+            Assert(StandardUpdateLauncher.Arguments(session,0)==UpdateRunner.WindowArg+" "+session+" "+LoginStartup.CurrentSid()+" 0",
+                "fixed command and identity");
+            bool denied=false;
+            try { StandardUpdateLauncher.Arguments("invalid --flag",0); } catch(ArgumentException) { denied=true; }
+            Assert(denied,"invalid command");
+            Assert(!UpdateRunner.Signaled(UpdateRunner.WindowSignal(session)),"no false window signal");
+            using(var signal=new EventWaitHandle(false,EventResetMode.ManualReset,UpdateRunner.WindowSignal(session)))
+            {
+                Assert(!UpdateRunner.Signaled(UpdateRunner.WindowSignal(session)),"window starting");
+                signal.Set();
+                Assert(UpdateRunner.Signaled(UpdateRunner.WindowSignal(session)) &&
+                    !UpdateRunner.Signaled(UpdateRunner.Signal(session)),"visible and ready-to-install signals are separate");
+            }
             var latest=Parse(response);
             Assert(latest.Newer && latest.Full.Size==4321 && latest.Full.Hash==new string('A',64),"eligible version");
             Assert(!Parse(response.Replace("9.10.1","0.1.0")).Newer,"no downgrade");

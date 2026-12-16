@@ -14,6 +14,13 @@ namespace TrackpadForceClick
         private const string ApplyArg="--apply-update", RenewArg="--renew-update";
         internal const string WindowArg="--check-update", FinishArg="--updated";
         internal static string Signal(string id) { return @"Local\UnifiedPeek.Update."+id; }
+        internal static string WindowSignal(string id) { return Signal(id)+".Window"; }
+        internal static bool Signaled(string name)
+        {
+            EventWaitHandle handle;
+            if (!EventWaitHandle.TryOpenExisting(name,EventWaitHandleRights.Synchronize,out handle))return false;
+            using(handle)return handle.WaitOne(0);
+        }
         internal static int Pid { get { using(var self=Process.GetCurrentProcess()) return self.Id; } }
 
         internal static bool Handle(string[] args)
@@ -53,23 +60,31 @@ namespace TrackpadForceClick
                 string session=Guid.NewGuid().ToString("N");
                 if(args.Length!=1)
                 {
-                    if(args.Length!=4 || !UpdatePackage.ValidId(args[1]) ||
-                        args[2]!=LoginStartup.CurrentSid() || !int.TryParse(args[3],out parent) || parent<=0)return true;
+                    if(!StandardUpdateLauncher.ReadArguments(args,LoginStartup.CurrentSid(),out parent)) return true;
                     session=args[1];
                 }
                 if(LoginStartup.IsAdministrator)
                 {
-                    MessageBox.Show("请从普通权限的资源管理器中打开便携包检查更新。",Program.ProductName);
+                    // One attempt for a direct command. Never recursively relaunch a delegated child.
+                    if(args.Length==1)
+                    {
+                        try { StandardUpdateLauncher.Open(session,true);return true; }
+                        catch(Exception ex){ Debug.WriteLine(ex); }
+                    }
+                    MessageBox.Show("更新窗口仍以管理员权限运行，已停止自动安装。请检查程序属性中的兼容性选项，或从 GitHub 最新发行页手动更新。",
+                        Program.ProductName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
                     return true;
                 }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
+                using (var opened=new EventWaitHandle(false,EventResetMode.ManualReset,WindowSignal(session)))
                 using (var font=new System.Drawing.Font("Microsoft YaHei UI",10F))
                 using (var form=new UpdateWindow(font,Screen.PrimaryScreen.WorkingArea,session,parent))
                 {
                     form.StartPosition=FormStartPosition.CenterScreen;
                     form.ShowInTaskbar=true;
                     SettingsTheme.Apply(form,SettingsTheme.Resolve(Preferences.Read().Theme,SettingsTheme.SystemDark()),null);
+                    form.Shown+=delegate { opened.Set(); };
                     Application.Run(form);
                 }
                 return true;

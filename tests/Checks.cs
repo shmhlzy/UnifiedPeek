@@ -291,6 +291,9 @@ namespace TrackpadForceClick
         [STAThread]
         private static int Main(string[] args)
         {
+            if (args.Length==1 && args[0]=="--admin-update-probe") return UpdateHandoffChecks.Verify(true);
+            if (args.Length==1 && args[0]=="--standard-update-probe") return UpdateHandoffChecks.Verify(false);
+            if (args.Length>0 && args[0]==UpdateRunner.WindowArg) return UpdateHandoffChecks.ObserveChild(args);
             if (LocalPreviewPdf.RunWorkerIfRequested(args)) return Environment.ExitCode;
             if (LocalPreviewDwg.RunWorkerIfRequested(args)) return Environment.ExitCode;
             if (PeekWindowMask.RunGuardIfRequested(args)) return 0;

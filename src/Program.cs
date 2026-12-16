@@ -606,7 +606,7 @@ namespace TrackpadForceClick
                 return;
             }
             status.Text = message;
-            if (message.Contains("启动") || message.Contains("设置保存失败") || message.Contains("日志") || message.Contains("授权"))
+            if (message.Contains("启动") || message.Contains("设置保存失败") || message.Contains("日志") || message.Contains("授权") || message.Contains("更新窗口"))
                 generalStatus.Text = message;
         }
         private bool driverMissing, driverReadError;

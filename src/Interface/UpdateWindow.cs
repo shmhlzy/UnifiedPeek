@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
-using System.Security.AccessControl;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -22,25 +21,12 @@ namespace TrackpadForceClick
             {
                 try
                 {
-                    ShellSelection.OpenUpdateWindow(session);
-                    if(updateSignal!=null)updateSignal.Dispose();
-                    updateSignal=new System.Windows.Forms.Timer { Interval=300 };
-                    var started=Stopwatch.StartNew();
-                    updateSignal.Tick+=delegate {
-                        if(started.Elapsed.TotalMinutes>=15 || exit) { updateSignal.Stop();return; }
-                        try
-                        {
-                            using (var handle=EventWaitHandle.OpenExisting(UpdateRunner.Signal(session),EventWaitHandleRights.Synchronize))
-                                if(handle.WaitOne(0)) { updateSignal.Stop();exit=true;Close(); }
-                        }
-                        catch(WaitHandleCannotBeOpenedException) { }
-                        catch(UnauthorizedAccessException) { updateSignal.Stop(); }
-                    };
-                    updateSignal.Start();
+                    StandardUpdateLauncher.Open(session);
+                    WatchUpdateWindow(session);
                 }
                 catch(Exception ex)
                 {
-                    MessageBox.Show(this, "请先从托盘退出，再用普通权限运行 UnifiedPeek.exe --check-update。\n"+ex.Message,
+                    MessageBox.Show(this, "无法在当前账户中打开普通权限的更新窗口。请退出托盘后在便携目录运行 UnifiedPeek.exe --check-update，或手动下载最新版。\n"+ex.Message,
                         "无法打开更新窗口",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 }
                 return;
@@ -51,12 +37,65 @@ namespace TrackpadForceClick
                 if (window.Installing && !IsDisposed) { exit=true; Close(); }
             }
         }
+
+        private void WatchUpdateWindow(string session)
+        {
+            if(updateSignal!=null) updateSignal.Dispose();
+            updateSignal=new System.Windows.Forms.Timer { Interval=250 };
+            var started=Stopwatch.StartNew();
+            bool visible=false;
+            int closedTicks=0;
+            navigation.UpdateButton.Enabled=false;
+            navigation.UpdateButton.Text="正在打开更新窗口…";
+            updateSignal.Tick+=delegate {
+                if(exit) { updateSignal.Stop(); return; }
+                try
+                {
+                    // The elevated tray exits only after the ordinary installer has reverified the ZIP.
+                    if(UpdateRunner.Signaled(UpdateRunner.Signal(session)))
+                    {
+                        StopWatchingUpdate();
+                        exit=true;
+                        Close();
+                        return;
+                    }
+                    if(UpdateRunner.Signaled(UpdateRunner.WindowSignal(session)))
+                    {
+                        if(!visible) navigation.UpdateButton.Text="更新窗口已打开";
+                        visible=true;
+                        closedTicks=0;
+                    }
+                    else if(visible && ++closedTicks>=4)
+                        StopWatchingUpdate();
+                    else if(!visible && started.Elapsed.TotalSeconds>=25)
+                    {
+                        StopWatchingUpdate();
+                        Report("更新窗口未能启动。请退出托盘后从便携目录运行 UnifiedPeek.exe --check-update。");
+                    }
+                }
+                catch(UnauthorizedAccessException)
+                {
+                    StopWatchingUpdate();
+                    Report("无法核实更新窗口的权限，当前程序仍在运行。");
+                }
+            };
+            updateSignal.Start();
+        }
+
+        private void StopWatchingUpdate()
+        {
+            updateSignal.Stop();
+            updateSignal.Dispose();
+            updateSignal=null;
+            navigation.UpdateButton.Enabled=true;
+            navigation.UpdateButton.Text="检查更新";
+        }
     }
 
     internal sealed class UpdateWindow : Form
     {
         private readonly Label heading=new Label { AutoSize=true,Dock=DockStyle.Fill };
-        private readonly Label info=new Label { AutoSize=true,Dock=DockStyle.Fill };
+        private readonly Label info=new Label { Name="UpdateStatus",AutoSize=true,Dock=DockStyle.Fill };
         private readonly Label details=new Label { AutoSize=true,Dock=DockStyle.Fill };
         private readonly ProgressBar progress=new ProgressBar { Dock=DockStyle.Top,Maximum=100,Style=ProgressBarStyle.Marquee };
         private readonly SoftButton install=new SoftButton { Primary=true,Text="下载并更新",Enabled=false,Name="InstallUpdate" };

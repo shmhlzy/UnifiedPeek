@@ -1089,8 +1089,8 @@ namespace TrackpadForceClick
             [PreserveSig] int GetItemObject(uint item,ref Guid iid,[MarshalAs(UnmanagedType.IDispatch)] out object view);
         }
 
-        // Explorer runs the update window with the desktop user's ordinary token.
-        internal static void OpenUpdateWindow(string session)
+        // Explorer fallback. The receiving process independently verifies its account and privilege.
+        internal static void OpenUpdateWindow(string session,int owner)
         {
             if (!UpdatePackage.ValidId(session)) throw new ArgumentException("更新会话无效。");
             var windows=(IShellWindows)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39")));
@@ -1101,14 +1101,18 @@ namespace TrackpadForceClick
             {
                 int hwnd;
                 Guid service=new Guid("4C96BE40-915C-11CF-99D3-00AA004AE837"), iid=typeof(IShellBrowser).GUID;
-                Guid shellFolderView=new Guid("E7A1AF80-4D96-11CF-960C-0080C7F4EE85");
-                if(windows.FindWindowSW(ref location,ref root,8,out hwnd,1,out desktop)!=0 || desktop==null ||
-                    ((IServiceProviderNative)desktop).QueryService(ref service,ref iid,out browser)!=0 || browser==null ||
-                    browser.QueryActiveShellView(out view)!=0 || view==null ||
-                    view.GetItemObject(0,ref shellFolderView,out folder)!=0 || folder==null)
-                    throw new InvalidOperationException("无法连接资源管理器。");
+                // GetItemObject returns the desktop automation object as IDispatch.
+                Guid shellFolderView=new Guid("00020400-0000-0000-C000-000000000046");
+                int hr=windows.FindWindowSW(ref location,ref root,8,out hwnd,1,out desktop);
+                if(hr!=0 || desktop==null) throw new COMException("无法定位 Windows 桌面。",hr);
+                hr=((IServiceProviderNative)desktop).QueryService(ref service,ref iid,out browser);
+                if(hr!=0 || browser==null) throw new COMException("无法取得桌面浏览器。",hr);
+                hr=browser.QueryActiveShellView(out view);
+                if(hr!=0 || view==null) throw new COMException("无法取得桌面视图。",hr);
+                hr=view.GetItemObject(0,ref shellFolderView,out folder);
+                if(hr!=0 || folder==null) throw new COMException("无法取得资源管理器的桌面对象。",hr);
                 application=((dynamic)folder).Application;
-                string args=UpdateRunner.WindowArg+" "+session+" "+LoginStartup.CurrentSid()+" "+UpdateRunner.Pid;
+                string args=StandardUpdateLauncher.Arguments(session,owner);
                 ((dynamic)application).ShellExecute(PortableData.Executable,args,PortableData.Root,"open",1);
             }
             finally
