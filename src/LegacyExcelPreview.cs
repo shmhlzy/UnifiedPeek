@@ -222,7 +222,7 @@ namespace TrackpadForceClick
             }
             var values = new string[lastRow + 1][];
             var style = new ExcelPreviewStyles(ReadFormats(), numbers, date1904);
-            Dictionary<int, string> shared = ReadShared(neededStrings);
+            var shared = ReadShared(neededStrings);
             for (int r = 0; r < values.Length; r++)
             {
                 values[r] = new string[lastColumn + 1];
@@ -230,7 +230,12 @@ namespace TrackpadForceClick
                 {
                     var cell = cells[r] == null ? null : cells[r][c];
                     if (cell == null) continue;
-                    if (cell.SharedIndex >= 0) shared.TryGetValue(cell.SharedIndex, out cell.Value);
+                    ExcelPreviewCell rich;
+                    if (cell.SharedIndex >= 0 && shared.TryGetValue(cell.SharedIndex,out rich))
+                    {
+                        cell.Value = rich.Value;
+                        cell.Rich = rich.Rich;
+                    }
                     values[r][c] = cell.Number ? style.FormatNumber(cell.Value, cell.Style) : cell.Value;
                 }
             }
@@ -349,9 +354,11 @@ namespace TrackpadForceClick
             }
         }
 
+        private ExcelPreviewFont[] runFonts;
+
         private ExcelPreviewStyle[] ReadFormats()
         {
-            var fonts = new ExcelPreviewFont[fontRecords.Count];
+            var fonts = runFonts = new ExcelPreviewFont[fontRecords.Count];
             for (int i = 0; i < fonts.Length; i++)
             {
                 Record record = fontRecords[i];
@@ -418,9 +425,9 @@ namespace TrackpadForceClick
             return Encoding.GetEncoding(28591).GetString(data, at, count);
         }
 
-        private Dictionary<int, string> ReadShared(HashSet<int> needed)
+        private Dictionary<int, ExcelPreviewCell> ReadShared(HashSet<int> needed)
         {
-            var map = new Dictionary<int, string>();
+            var map = new Dictionary<int, ExcelPreviewCell>();
             if (needed.Count == 0 || strings.Count == 0 || strings[0].Length < 8) return map;
             int count = Math.Min(B.I32(data, strings[0].Start + 4), 500000);
             var cursor = new StringCursor(data, strings, 8, limitedSharedStrings);
@@ -429,9 +436,10 @@ namespace TrackpadForceClick
                 if ((i & 63) == 0) token.ThrowIfCancellationRequested();
                 bool keep = needed.Remove(i);
                 string value;
-                try { value = cursor.Read(keep); }
+                var result = keep ? new ExcelPreviewCell() : null;
+                try { value = cursor.Read(keep,result,runFonts); }
                 catch (StringBudgetExceeded) { limitedText = true; break; }
-                if (keep) map.Add(i, value);
+                if (keep) { result.Value=value; map.Add(i, result); }
             }
             return map;
         }
@@ -453,7 +461,7 @@ namespace TrackpadForceClick
                 at = spans[0].Start + offset;
             }
 
-            internal string Read(bool keep)
+            internal string Read(bool keep, ExcelPreviewCell target = null, ExcelPreviewFont[] fonts = null)
             {
                 int count = NextByte() | NextByte() << 8;
                 int flags = NextByte();
@@ -484,6 +492,30 @@ namespace TrackpadForceClick
                     count -= available;
                 }
                 if (phonetic < 0 || phonetic > data.Length) throw new InvalidDataException("Excel 字符串扩展长度无效。");
+                if (runs > 0 && target != null && fonts != null && output != null)
+                {
+                    var spansOut = new List<ExcelTextSpan>();
+                    int take = Math.Min(runs, 48), prior = -1;
+                    for (int i=0; i<take; ++i)
+                    {
+                        int start = NextByte() | NextByte()<<8;
+                        int id = NextByte() | NextByte()<<8;
+                        if (start <= prior || start >= output.Length) continue;
+                        prior = start;
+                        if (spansOut.Count > 0)
+                        {
+                            var previous = spansOut[spansOut.Count-1];
+                            previous.Length = start - previous.Start;
+                        }
+                        if (id >= fonts.Length || fonts[id] == null) continue;
+                        var font = fonts[id];
+                        spansOut.Add(new ExcelTextSpan { Start=start, Length=output.Length-start, Family=font.Name,
+                            Size=font.Size, Bold=font.Bold, Italic=font.Italic, Underline=font.Underline,
+                            Strike=font.Strike, Ink=font.Color });
+                    }
+                    runs -= take;
+                    target.Rich = spansOut;
+                }
                 Skip(runs * 4 + phonetic);
                 return output == null ? null : output.ToString();
             }

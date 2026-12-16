@@ -102,11 +102,11 @@ namespace TrackpadForceClick
             if (fitWindow)
             {
                 var work = Screen.FromHandle(Handle).WorkingArea;
-                MinimumSize = new Size(Math.Min(Dip(688), work.Width), Math.Min(Dip(400), work.Height));
+                MinimumSize = new Size(Math.Min(Dip(688), work.Width), Math.Min(Dip(442), work.Height));
                 ClientSize = new Size(Math.Min(Dip(856), Math.Max(1, work.Width - Dip(32))),
                     Math.Min(Dip(728), Math.Max(1, work.Height - Dip(70))));
             }
-            else MinimumSize = new Size(Dip(688), Dip(400));
+            else MinimumSize = new Size(Dip(688), Dip(442));
             grid.ResumeLayout(true); ResumeLayout(true);
             if (fitWindow)
             {

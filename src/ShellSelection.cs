@@ -1080,7 +1080,42 @@ namespace TrackpadForceClick
         // Explorer's out-of-process IShellView proxy supports its own IID. Some
         // shell views do not offer QueryInterface(IOleWindow) despite inheriting it.
         [ComImport,Guid("000214E3-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-        private interface IShellView { [PreserveSig] int GetWindow(out IntPtr hwnd); }
+        private interface IShellView
+        {
+            [PreserveSig] int GetWindow(out IntPtr hwnd);
+            void ContextSensitiveHelp(); void TranslateAccelerator(); void EnableModeless();
+            void UIActivate(); void Refresh(); void CreateViewWindow(); void DestroyViewWindow();
+            void GetCurrentInfo(); void AddPropertySheetPages(); void SaveViewState(); void SelectItem();
+            [PreserveSig] int GetItemObject(uint item,ref Guid iid,[MarshalAs(UnmanagedType.IDispatch)] out object view);
+        }
+
+        // Explorer runs the update window with the desktop user's ordinary token.
+        internal static void OpenUpdateWindow(string session)
+        {
+            if (!UpdatePackage.ValidId(session)) throw new ArgumentException("更新会话无效。");
+            var windows=(IShellWindows)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39")));
+            object location=0,root=null,desktop=null,folder=null,application=null;
+            IShellBrowser browser=null;
+            IShellView view=null;
+            try
+            {
+                int hwnd;
+                Guid service=new Guid("4C96BE40-915C-11CF-99D3-00AA004AE837"), iid=typeof(IShellBrowser).GUID;
+                Guid shellFolderView=new Guid("E7A1AF80-4D96-11CF-960C-0080C7F4EE85");
+                if(windows.FindWindowSW(ref location,ref root,8,out hwnd,1,out desktop)!=0 || desktop==null ||
+                    ((IServiceProviderNative)desktop).QueryService(ref service,ref iid,out browser)!=0 || browser==null ||
+                    browser.QueryActiveShellView(out view)!=0 || view==null ||
+                    view.GetItemObject(0,ref shellFolderView,out folder)!=0 || folder==null)
+                    throw new InvalidOperationException("无法连接资源管理器。");
+                application=((dynamic)folder).Application;
+                string args=UpdateRunner.WindowArg+" "+session+" "+LoginStartup.CurrentSid()+" "+UpdateRunner.Pid;
+                ((dynamic)application).ShellExecute(PortableData.Executable,args,PortableData.Root,"open",1);
+            }
+            finally
+            {
+                Release(application); Release(folder); Release(view); Release(browser); Release(desktop); Release(windows);
+            }
+        }
 
         [ComImport,Guid("000214E2-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         private interface IShellBrowser

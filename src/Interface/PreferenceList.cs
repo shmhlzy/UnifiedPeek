@@ -148,6 +148,8 @@ namespace TrackpadForceClick
     {
         private readonly TabControl pages;
         private readonly NavButton[] links;
+        private readonly NavButton updates = new NavButton(Symbol.Update) { Name="CheckUpdates",Text="检查更新" };
+        internal Button UpdateButton { get { return updates; } }
         private int dpi=96;
         internal Sidebar(TabControl tabs)
         {
@@ -162,6 +164,8 @@ namespace TrackpadForceClick
                 b.Click+=delegate { pages.SelectedIndex=index; };
                 links[i]=b; Controls.Add(b);
             }
+            updates.TabIndex=links.Length;
+            Controls.Add(updates);
             pages.SelectedIndexChanged+=delegate { UpdateSelection(); };
             UpdateSelection();
         }
@@ -194,7 +198,21 @@ namespace TrackpadForceClick
                 b.Dpi=value;
                 b.SetBounds(D(10),y,Width-D(20),D(36));y+=D(39);
             }
+            updates.Dpi=value;
+            PositionUpdate();
             Invalidate(true);
+        }
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            PositionUpdate();
+        }
+        private void PositionUpdate()
+        {
+            if (updates==null || links==null || links.Length==0 || links[links.Length-1]==null) return;
+            var edge=links[links.Length-1].Bottom+D(3);
+            int y=Math.Max(edge,Height-D(50));
+            updates.SetBounds(D(10),y,Math.Max(1,Width-D(20)),Math.Max(1,Math.Min(D(36),Height-y-D(2))));
         }
         protected override void OnPaint(PaintEventArgs e)
         {

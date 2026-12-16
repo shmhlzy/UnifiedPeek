@@ -127,6 +127,7 @@ namespace TrackpadForceClick
             settingsTabs.TabPages.Add(Page("关于", "AboutTab", about));
             settingsTabs.SelectedIndex = 0;
             navigation = new Sidebar(settingsTabs);
+            navigation.UpdateButton.Click += delegate { CheckUpdates(); };
             Controls.Add(navigation);
             pen.Show();
 
@@ -182,13 +183,14 @@ namespace TrackpadForceClick
             generalStatus.Visible=!string.IsNullOrEmpty(generalStatus.Text);
             generalStatus.TextChanged+=delegate { generalStatus.Visible=!string.IsNullOrEmpty(generalStatus.Text); };
             overview.Plain(generalStatus);
-            about.Group(new DeviceLine(Symbol.Logo) { Text="UnifiedPeek", Description="Windows x64   ·   本地文件预览", State="0.5.1" });
+            about.Group(new DeviceLine(Symbol.Logo) { Text="UnifiedPeek", Description="Windows x64   ·   本地文件预览", State="0.5.2" });
             about.Section("使用预览");
             about.Group(Note("支持资源管理器、桌面、系统文件对话框和 Everything。其他兼容的搜索程序可在「常规设置与权限」中添加。"),
                 Note("键盘预览选中项，妙控板预览按下的位置，手写笔预览悬停位置。"),
                 Note("快捷键与深按可以互相接管。主动预览加载或显示时，悬停不会抢占窗口。"));
             about.Section("内置格式");
             about.Group(Note("支持图片、文本、PDF、Office、Visio、CAD、压缩包和文件夹等。"),
+                Note("Word、Excel 和 PowerPoint 支持符号字体。复选框和下拉框可静态查看，提示“待核对”时请打开原文件确认。"),
                 Note("图片上限为 2.56 亿像素、100 MB。超限 RAW 会尝试显示内嵌 JPEG。"));
             about.Section("便携数据");
             about.Group(Note("设置文件   "+Preferences.Folder),Note("深按日志   "+PortableData.Logs));

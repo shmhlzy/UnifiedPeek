@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $release = Join-Path $PSScriptRoot 'release'
-$folder = Join-Path $release '0.5.1'
+$folder = Join-Path $release '0.5.2'
 $archiveTools = Join-Path $PSScriptRoot 'tools\7-Zip'
 $digests = @{}
 foreach ($line in (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'assets\7zip-26.06.sha256'))) {
@@ -20,7 +20,9 @@ foreach ($file in $zipFiles) {
 & (Join-Path $PSScriptRoot 'build.ps1') -Tests:$Tests
 $exe = Join-Path $folder 'UnifiedPeek.exe'
 $version = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion
-$destination = Join-Path $release "UnifiedPeek-$version-Windows-x64-Portable.zip"
+$artifacts = Join-Path $release "packages\$version"
+$null = New-Item -ItemType Directory -Force -Path $artifacts
+$destination = Join-Path $artifacts 'UnifiedPeek_Windows_Portable.zip'
 $runtime = @('UnifiedPeek.exe','ACadSharp.dll','System.Buffers.dll','System.Memory.dll',
     'System.Numerics.Vectors.dll','System.Runtime.CompilerServices.Unsafe.dll','CAD-DEPENDENCIES.txt')
 $documentation = @('README.md','THIRD-PARTY-NOTICES.txt','LICENSE')
@@ -50,3 +52,5 @@ try {
 Move-Item -LiteralPath $pending -Destination $destination -Force
 Write-Output "Verified $($entries.Count) files: $destination"
 Get-FileHash -LiteralPath $destination -Algorithm SHA256 | Format-List
+
+Copy-Item -LiteralPath $destination -Destination (Join-Path $release 'UnifiedPeek_Windows_Portable.zip') -Force

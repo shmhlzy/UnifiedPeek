@@ -68,6 +68,11 @@ namespace TrackpadForceClick
                         if(link.Text!=tab.Text || textWidth+44*dpi/96 > link.Width || link.Bottom>form.ClientSize.Height)
                             throw new InvalidDataException("Navigation too narrow for "+tab.Text+" at "+dpi);
                     }
+                    var update=form.Controls["Sidebar"].Controls["CheckUpdates"];
+                    var about=form.Controls["Sidebar"].Controls["NavAboutTab"];
+                    if (update==null || update.Text!="检查更新" || update.Bottom>update.Parent.ClientSize.Height ||
+                        update.Top<about.Bottom || update.Height<26*dpi/96)
+                        throw new InvalidDataException("Update action clipped at "+dpi+" DPI");
                     var heights = panel.GetRowHeights();
                     var columns = panel.GetColumnWidths();
                     foreach (Control control in panel.Controls)

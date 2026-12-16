@@ -2,7 +2,7 @@ param([switch]$CompileChecks, [switch]$Tests, [string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $framework = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
 $compiler = Join-Path $framework 'csc.exe'
-$outDir = if ($OutputDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory) } else { Join-Path $PSScriptRoot 'release\0.5.1' }
+$outDir = if ($OutputDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory) } else { Join-Path $PSScriptRoot 'release\0.5.2' }
 $objDir = Join-Path $PSScriptRoot 'obj'
 
 $null = New-Item -ItemType Directory -Force -Path $outDir,$objDir
@@ -13,7 +13,7 @@ $transitionSources = @('PeekBackdrop.cs','PeekWindowMask.cs','PeekWindowMirror.c
 # Keep the old external-transition sources available to their regression harness.
 $appSources = @($sources | Where-Object { $_.Name -notin $transitionSources } | ForEach-Object FullName)
 $argsBase = @('/nologo','/codepage:65001','/platform:x64','/optimize+','/warn:4','/warnaserror+',('/resource:' + $iconFile + ',SurfacePenPeek.App.ico'),
-    ('/resource:' + (Join-Path $PSScriptRoot 'assets\7zip-26.06.sha256') + ',SurfacePenPeek.7zip.sha256'),'/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Core.dll','/r:System.Xml.dll','/r:Microsoft.CSharp.dll','/r:System.IO.Compression.dll')
+    ('/resource:' + (Join-Path $PSScriptRoot 'assets\7zip-26.06.sha256') + ',SurfacePenPeek.7zip.sha256'),'/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Core.dll','/r:System.Xml.dll','/r:Microsoft.CSharp.dll','/r:System.IO.Compression.dll','/r:System.Net.Http.dll','/r:System.Runtime.Serialization.dll')
 foreach ($lib in @('WindowsBase','PresentationCore','PresentationFramework','UIAutomationClient','UIAutomationTypes')) { $argsBase += ('/r:' + (Join-Path $framework "WPF\$lib.dll")) }
 $sdkRoots = @()
 if ($env:WindowsSdkDir) { $sdkRoots += $env:WindowsSdkDir }

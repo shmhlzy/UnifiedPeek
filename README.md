@@ -1,14 +1,12 @@
-# UnifiedPeek 0.5.1
+# UnifiedPeek 0.5.2
 
 在 Windows 上看文件，有时只想瞄一眼。选中文件按 **Ctrl + Alt + Space**，用妙控板在文件上再压深一点，或者把笔尖悬停在文件名上，都能打开同一个预览窗口。只用键盘也可以，没接妙控板或手写笔不影响其他入口。
 
-[下载 Windows x64 便携包](https://github.com/shmhlzy/UnifiedPeek/releases/download/v0.5.1/UnifiedPeek-0.5.1-Windows-x64-Portable.zip) · [查看发行说明](https://github.com/shmhlzy/UnifiedPeek/releases/tag/v0.5.1) · [移动、卸载和清理旧版本](#cleanup)
+[下载 Windows x64 便携版](https://github.com/shmhlzy/UnifiedPeek/releases/latest/download/UnifiedPeek_Windows_Portable.zip) · [最新发行说明](https://github.com/shmhlzy/UnifiedPeek/releases/latest) · [检查更新](#update) · [清理启动项](#cleanup) · [Office 预览](#office)
 
-> **移动、覆盖升级或删除之前**，如果你开过登录自启或管理员启动，请先在「常规设置与权限」中移除当前便携包的启动项与管理员授权。直接删文件夹会留下 Windows 登记，管理员启动还会留下受保护的程序副本。
->
-> 已经删了旧包，或者还留着独立版的启动项？请看[旧版本手动清理](#manual-cleanup)。软件只处理当前包，不会搜索和删除历史版本。
+> 如果你准备移走或删除整个文件夹，先撤销用过的启动项和管理员授权，再从托盘退出。直接删除文件夹会留下 Windows 登记和管理员任务使用的受保护副本。
 
-![UnifiedPeek 的常规设置与权限页面](https://raw.githubusercontent.com/shmhlzy/UnifiedPeek/v0.5.1/docs/settings.png)
+![常规设置与权限](https://raw.githubusercontent.com/shmhlzy/UnifiedPeek/v0.5.2/docs/settings.png)
 
 ## 第一次运行
 
@@ -24,6 +22,19 @@
 | 手写笔 | 悬停在文件名或图标上，默认等待 450 毫秒。无需先选中 | 默认抬笔、落笔或移出原项目时收起。三项可分别关闭 |
 
 各输入的保留和失焦关闭设置互相独立。键盘只在支持的前台窗口及预览窗口内注册快捷键。编辑文件名、搜索或多选时，请先回到文件列表并只选中一项。
+
+<a id="update"></a>
+## 检查更新
+
+打开设置，点左下角的 **检查更新**。程序只在你主动检查时访问 GitHub，显示当前版本和最新正式版。点「GitHub 发行页」可以先看更新说明。下载包的名字固定为 `UnifiedPeek_Windows_Portable.zip`。
+
+1. 有新版时点「下载并更新」。程序会下载完整 ZIP，核对 GitHub 提供的 SHA-256、包内清单和主程序版本。确认安装前不会替换现有文件。
+2. 确认后托盘会退出。更新器只替换内容有变化的程序、组件和随包文档。`config`、`logs`、自定义搜索程序名单及额外放入的个人文件都会保留。
+3. 普通登录自启仍然指向原路径。当前包已有的管理员任务会请求 Windows 确认并改用新版本。若取消这次授权或替换中途失败，更新器会尝试还原原来的文件和任务。更新成功后自动重新打开程序。
+
+管理员模式下更新窗口会通过资源管理器以普通权限打开。请保持原文件夹可写，并在更新期间避免手动移动文件。若 GitHub 暂时无法连接，请稍后重试，或打开[最新发行页](https://github.com/shmhlzy/UnifiedPeek/releases/latest)手动下载。
+
+**从没有「检查更新」按钮的版本升级**，需要手动下载安装一次。只用了普通自启并且保持原路径时，先退出托盘再覆盖即可。开过管理员启动或准备换目录时，请先在原程序里移除启动项和授权，换到新版后再开启。旧版已删，或者开关打开后又恢复原状，可以按[手动清理步骤](#manual-cleanup)核对旧任务。
 
 <a id="cleanup"></a>
 ## 换位置、升级或删除，怎样才不留启动项？
@@ -157,6 +168,19 @@
 - 每次输入只控制自己的请求。旧手势松开、迟到的异步结果、关闭某个输入模块都不会收起其他入口接管的新窗口。托盘「收起预览」可取消所有请求。
 - 深按仍遵循文件管理器对组合键的处理。按住 Ctrl、Alt、Shift 等修饰键时不会新触发深按预览。
 
+<a id="office"></a>
+## Office 字体和表单预览
+
+选中文档后可以直接看勾选框和下拉框当前显示的内容。这是静态预览，点击不会改动原文件。键盘、妙控板和手写笔共用这套显示逻辑。
+
+- **Word** 支持专用符号、带字体的项目符号、常见的复选框和下拉列表，包括 DOCX 里插入的传统表单域。控件里有明确的勾选状态或选项值时，优先采用该值，避免照搬上次保存的旧文字。
+- **Excel** 支持一格里的不同字体、带复选框格式的布尔值、数据验证列表和常见的浮动复选框、下拉框。普通 TRUE/FALSE 仍显示为文字。选择和复制单元格时保留原值。
+- **PowerPoint** 能分别使用正文、特殊符号和项目符号指定的字体。
+
+程序优先使用电脑上已有的字体，包括 Wingdings、Wingdings 2、Wingdings 3、Webdings 和 Symbol。普通权限下，部分 Word 和 PowerPoint 内嵌字体可以在内存中临时读取，预览结束后释放，不会安装到系统。管理员模式下只使用本机字体。内嵌字体太大、压缩方式不支持、字形缺失或文本需要复杂排版时，可能仍会使用替代字体。
+
+遇到“部分字体已替代”“选项待核对”等提示，请打开原文件确认。预览不会执行宏、运行 ActiveX 控件、打开外部工作簿或重新计算公式。旧式 DOC、XLS 和 PPT 的字体显示也有改进，复杂表单仍可能简化。
+
 ## 图片预览
 
 三个入口共用 TrackpadForceClick 2.6.3 的图片预览逻辑。单张图片最多 2.56 亿像素、100 MB（100,000,000 字节），恰好达到这两个上限仍会尝试解码。例如，16,320 × 12,240 的照片约 2 亿像素，文件不超过 100 MB 即可通过检查。预览会按屏幕缩放，超过 1.28 亿像素时，本地和网络分别限为一次解码一张。
@@ -191,13 +215,15 @@
 
 基于 TrackpadForceClick 2.6.3、KeyboardPeek 0.3.0 和 SurfacePenPeek 1.0.0。共用预览及妙控板代码在 `src`，键盘和笔输入在 `src/Keyboard`、`src/Pen`。控制权处理见 `src/PreviewCoordinator.cs`。
 
-安装 Windows SDK 和 .NET Framework 4.8，在项目目录运行 PowerShell。默认输出到 `release/0.5.1`，打包脚本只生成一个 Windows x64 ZIP，不打包便携目录的配置和日志。构建脚本使用系统 x64 C# 编译器，并校验 NuGet 下载的 CAD 依赖。打包使用已验证的 7-Zip 26.06 x64 组件、许可和对应源代码归档。
+安装 Windows SDK 和 .NET Framework 4.8，在项目目录运行 PowerShell。默认输出到 `release/0.5.2`，打包脚本生成 `release/UnifiedPeek_Windows_Portable.zip`，另在 `release/packages/0.5.2` 保存同一份 ZIP，不打包便携目录的配置和日志。构建脚本使用系统 x64 C# 编译器，并校验 NuGet 下载的 CAD 依赖。打包使用已验证的 7-Zip 26.06 x64 组件、许可和对应源代码归档。
 
 只编译和跑测试用第一条命令即可。要打出完整 ZIP，请先把本版本便携包中的 `tools\7-Zip` 原样放到仓库的同一位置，再运行第二条。脚本会核对工具、许可证和源码归档的哈希。后面的命令用于单独复测。
 
 ```powershell
 .\build.ps1 -Tests
 .\package.ps1 -Tests
+.\obj\checks\UnifiedPeek.Checks.exe --update-tests
+.\obj\checks\UnifiedPeek.Checks.exe --office-forms
 .\obj\checks\UnifiedPeek.Checks.exe --cleanup-ui
 .\obj\checks\UnifiedPeek.Checks.exe --portable
 .\obj\checks\UnifiedPeek.Checks.exe --search-programs

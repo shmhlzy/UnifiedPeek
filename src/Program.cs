@@ -16,9 +16,9 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("UnifiedPeek")]
 [assembly: AssemblyProduct("UnifiedPeek")]
 [assembly: AssemblyDescription("键盘、妙控板与手写笔文件预览")]
-[assembly: AssemblyVersion("0.5.1.0")]
-[assembly: AssemblyFileVersion("0.5.1.0")]
-[assembly: AssemblyInformationalVersion("0.5.1")]
+[assembly: AssemblyVersion("0.5.2.0")]
+[assembly: AssemblyFileVersion("0.5.2.0")]
+[assembly: AssemblyInformationalVersion("0.5.2")]
 
 namespace TrackpadForceClick
 {
@@ -36,6 +36,7 @@ namespace TrackpadForceClick
         [STAThread]
         private static void Main(string[] args)
         {
+            if (UpdateRunner.Handle(args)) return;
             if (LocalPreviewPdf.RunWorkerIfRequested(args)) return;
             if (LocalPreviewDwg.RunWorkerIfRequested(args)) return;
             if (Haptics.RunHelperIfRequested(args)) return;
@@ -81,7 +82,7 @@ namespace TrackpadForceClick
             bool trayOnly = Array.IndexOf(args, "--tray") >= 0;
             if (TrayAlreadyRunning())
             {
-                RevealRunningTray(trayOnly);
+                if (args.Length == 0 || args[0] != UpdateRunner.FinishArg) RevealRunningTray(trayOnly);
                 return;
             }
             string startupStatus = null;
@@ -1005,6 +1006,7 @@ namespace TrackpadForceClick
                 Hide(); return;
             }
             exit = true;
+            if (updateSignal!=null) updateSignal.Dispose();
             if (saveTimer.Enabled) SaveNow();
             Application.Idle -= PreparePreviewSurface;
             if (pickerForegroundHook != IntPtr.Zero)

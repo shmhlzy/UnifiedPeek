@@ -474,6 +474,22 @@ namespace TrackpadForceClick
                     StartupCleanupChecks.CheckWindow(args.Length == 2 ? args[1] : null);
                     return 0;
                 }
+                if (args.Length==1 && args[0]=="--update-tests")
+                {
+                    PortableUpdateChecks.Run();
+                    return 0;
+                }
+                if (args.Length==1 && args[0]=="--update-feed")
+                {
+                    var release=ReleaseFeed.Check(CancellationToken.None).GetAwaiter().GetResult();
+                    Console.WriteLine("Local {0}, GitHub {1}, update available {2}",ReleaseFeed.Current,release.Version,release.Newer);
+                    return 0;
+                }
+                if (args.Length == 1 && args[0] == "--office-forms")
+                {
+                    OfficeFormChecks.Run();
+                    return 0;
+                }
                 if (args.Length == 1 && args[0] == "--portable")
                 {
                     PortableChecks.Run();
@@ -490,6 +506,7 @@ namespace TrackpadForceClick
                 checks += GlobalFeedbackChecks.Run();
                 checks += LoginStartupChecks.Run();
                 checks += StartupCleanupChecks.Run();
+                checks += PortableUpdateChecks.Run();
                 checks += ClickProfileChecks.Run();
                 checks += CustomClickChecks.Run();
                 checks += DriverChecks.Run();
@@ -525,6 +542,7 @@ namespace TrackpadForceClick
                 checks += LocalPreviewChecks.Run();
                 checks += LocalPreviewChecks.RunLargeOffice();
                 checks += LocalPreviewChecks.RunFormattedOffice();
+                checks += OfficeFormChecks.Run();
                 checks += AddedPreviewChecks.Run();
                 checks += LocalPreviewChecks.RunCloudMetadata();
                 checks += PreviewDpiChecks.Run();

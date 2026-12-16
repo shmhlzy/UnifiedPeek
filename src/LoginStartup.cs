@@ -45,7 +45,7 @@ namespace TrackpadForceClick
                 return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
         }
 
-        private static string CurrentSid()
+        internal static string CurrentSid()
         {
             using (var identity = WindowsIdentity.GetCurrent())
                 return identity.User.Value;

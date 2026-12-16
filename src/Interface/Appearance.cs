@@ -5,7 +5,7 @@ using System.Windows.Forms;
 
 namespace TrackpadForceClick
 {
-    internal enum Symbol { General, Keyboard, Pad, Driver, Pen, About, Logo, Power, Shield, Folder, Search }
+    internal enum Symbol { General, Keyboard, Pad, Driver, Pen, About, Logo, Power, Shield, Folder, Search, Update }
 
     // All geometry in the settings UI is measured from 96 dpi. Icons are drawn
     // from paths, so the sidebar does not rely on particular installed glyphs.
@@ -106,6 +106,12 @@ namespace TrackpadForceClick
                         g.DrawLines(p,new[] {new Point(12,16),new Point(15,19),new Point(20,13)});break;
                     case Symbol.Folder:
                         g.DrawPolygon(p,new[] {new Point(6,9),new Point(13,9),new Point(16,12),new Point(26,12),new Point(26,23),new Point(6,23)});break;
+                    case Symbol.Update:
+                        g.DrawArc(p,6,6,20,20,195,141);
+                        g.DrawLines(p,new[] {new Point(25,5),new Point(25,12),new Point(18,12)});
+                        g.DrawArc(p,6,6,20,20,15,141);
+                        g.DrawLines(p,new[] {new Point(7,27),new Point(7,20),new Point(14,20)});
+                        break;
                     case Symbol.Search:
                         g.DrawEllipse(p,7,7,13,13);g.DrawLine(p,19,19,25,25);break;
                 }
