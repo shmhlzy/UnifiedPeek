@@ -487,6 +487,8 @@ namespace TrackpadForceClick
                     StartupMigrationChecks.ReadOnly();
                     return 0;
                 }
+                if (args.Length==4 && args[0]=="--interrupt-fixture")
+                    return PortableUpdateChecks.Interrupt(args[1],args[2],args[3]);
                 if (args.Length==1 && args[0]=="--update-tests")
                 {
                     PortableUpdateChecks.Run();

@@ -29,9 +29,17 @@ namespace TrackpadForceClick
             if(args[0]==RenewArg)
             {
                 Environment.ExitCode=3;
-                if(args.Length!=3 || !LoginStartup.MatchesElevatedAccount(args[1]) || !UpdatePackage.IsHash(args[2])) return true;
+                if((args.Length!=3 && args.Length!=4) || !LoginStartup.MatchesElevatedAccount(args[1]) ||
+                    !UpdatePackage.IsHash(args[2])) return true;
                 try
                 {
+                    // 0.5.3 and earlier updaters had no journal and sent only the task token.
+                    if (args.Length == 3)
+                    {
+                        if (File.Exists(Path.Combine(PortableData.Root, UpdatePackage.JournalName))) return true;
+                    }
+                    else if (!UpdatePackage.IsHash(args[3]) ||
+                        args[3] != UpdatePackage.ReadInstalledDigest(PortableData.Root)) return true;
                     ElevatedLoginTask.RenewAfterUpdate(args[1],args[2]);
                     Environment.ExitCode=0;
                 }
@@ -125,8 +133,10 @@ namespace TrackpadForceClick
         {
             if(LoginStartup.IsAdministrator)throw new InvalidOperationException("更新器必须以普通权限运行。");
             SettingsFile.VerifyPath(package.Launcher,true);
-            File.Copy(PortableData.Executable,package.Launcher,false);
+            using (ElevationGuard.PinCurrent(PortableData.Executable))
+                File.Copy(PortableData.Executable,package.Launcher,false);
             string command=string.Join(" ",ApplyArg,package.Id,Pid,owner,release.Full.Hash,release.Version,renewal,LoginStartup.CurrentSid());
+            using(var pinned=ElevationGuard.PinWorkerCopy(package.Launcher))
             using(var ready=new EventWaitHandle(false,EventResetMode.ManualReset,Signal(package.Id)))
             using(var process=Process.Start(new ProcessStartInfo(package.Launcher,command) {
                 UseShellExecute=false,WorkingDirectory=package.Stage,CreateNoWindow=true }))
@@ -141,10 +151,11 @@ namespace TrackpadForceClick
             }
         }
 
-        private static void Renew(string executable,string renewal)
+        private static void Renew(UpdatePackage package,string executable,string renewal)
         {
             if(renewal=="-")return;
-            using(var p=Process.Start(new ProcessStartInfo(executable,RenewArg+" "+LoginStartup.CurrentSid()+" "+renewal) {
+            using(var pinned=package.PinInstalled())
+            using(var p=Process.Start(new ProcessStartInfo(executable,RenewArg+" "+LoginStartup.CurrentSid()+" "+renewal+" "+package.InstalledDigest()) {
                 UseShellExecute=true,Verb="runas",WorkingDirectory=Environment.SystemDirectory,WindowStyle=ProcessWindowStyle.Hidden }))
             {
                 if(p==null)throw new IOException("未启动授权程序。");
@@ -171,7 +182,7 @@ namespace TrackpadForceClick
                     if(!Wait(host,30000) || !Wait(owner,30000))throw new IOException("旧程序尚未退出，未改动程序文件。");
                     stopped=true;
                 }
-                package.Install(()=>Renew(executable,renewal),null);
+                package.Install(()=>Renew(package,executable,renewal),null);
                 installed=true;
                 Environment.ExitCode=0;
             }

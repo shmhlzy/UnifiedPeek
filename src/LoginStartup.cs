@@ -133,9 +133,10 @@ namespace TrackpadForceClick
             return "\"" + PortableData.Executable + "\" --tray";
         }
 
-        private static bool HasElevatedTask(string sid, bool mayHaveElevatedStartup, string package = null)
+        private static bool HasElevatedTask(string sid, bool mayHaveElevatedStartup, string package = null,
+            ElevatedTaskKind kind = ElevatedTaskKind.Logon)
         {
-            try { return ElevatedLoginTask.Exists(sid, ElevatedTaskKind.Logon, package); }
+            try { return ElevatedLoginTask.Exists(sid, kind, package); }
             catch (COMException) { if (mayHaveElevatedStartup) throw; return false; }
             catch (UnauthorizedAccessException) { if (mayHaveElevatedStartup) throw; return false; }
         }
@@ -144,7 +145,8 @@ namespace TrackpadForceClick
         {
             string sid = CurrentSid();
             bool elevatedTask = prior.Administrator || desired.Administrator ||
-                await Task.Run(delegate { return HasElevatedTask(sid, false); });
+                await Task.Run(delegate { return HasElevatedTask(sid, false) ||
+                    HasElevatedTask(sid, false, PortableData.Executable, ElevatedTaskKind.Manual); });
             if (IsAdministrator || !elevatedTask)
             {
                 await Task.Run(delegate { Apply(desired, executable, sid); });
@@ -170,12 +172,7 @@ namespace TrackpadForceClick
 
         private static Process StartElevated(string executable, string arguments, bool helper)
         {
-            var process = Process.Start(new ProcessStartInfo(executable, arguments) {
-                WorkingDirectory = Environment.SystemDirectory, UseShellExecute = true, Verb = "runas",
-                WindowStyle = helper ? ProcessWindowStyle.Hidden : ProcessWindowStyle.Normal
-            });
-            if (process == null) throw new InvalidOperationException("Windows 未启动管理员进程。");
-            return process;
+            return ElevationGuard.Start(executable, arguments, helper);
         }
 
         internal static bool RunHelperIfRequested(string[] args, string executable)
@@ -211,10 +208,10 @@ namespace TrackpadForceClick
             StartupOptions previousPreference = PortableData.LoadStartup(PortableData.Startup);
             bool manual = previousPreference != null && previousPreference.Administrator;
             StartupOptions prior = ReadOptions(HasElevatedTask(sid, manual), previousRun.Value != null, manual);
-            bool needsElevation = NeedsConfigurationElevation(prior, desired);
+            bool hadManualTask = HasElevatedTask(sid, manual || desired.Administrator, null, ElevatedTaskKind.Manual);
+            bool needsElevation = NeedsConfigurationElevation(prior, desired) || hadManualTask;
             if (!IsAdministrator && needsElevation)
                 throw new UnauthorizedAccessException("更新管理员启动任务需要当前账户授权。");
-            bool hadManualTask = needsElevation && ElevatedLoginTask.Exists(sid, ElevatedTaskKind.Manual);
 
             if ((hadManualTask && !ElevatedLoginTask.Exists(sid, ElevatedTaskKind.Manual, PortableData.Executable)) ||
                 (prior.Mode == LoginStartupMode.Elevated && !ElevatedLoginTask.Exists(sid, ElevatedTaskKind.Logon, PortableData.Executable)))

@@ -20,6 +20,19 @@ namespace TrackpadForceClick
         internal static bool Older(StartupBinding task) { return task!=null && !task.IsCurrent; }
         internal static bool Active(StartupBinding task) { return task!=null && task.Enabled; }
 
+        internal string PermissionNotice()
+        {
+            bool preference = Preference == "01" || Preference == "11";
+            if (Manual != null && Manual.IsCurrent)
+            {
+                if (!Manual.Enabled) return "本包的手动管理员任务已禁用。可在「移除启动项与管理员授权」中清理。";
+                if (!preference) return "双击启动的管理员偏好已关闭，但本包仍有手动管理员授权。请点「移除启动项与管理员授权」核对并撤销。";
+            }
+            else if (preference && Manual == null)
+                return "已设置管理员启动，但未找到手动授权。下次双击时 Windows 可能要求重新确认。";
+            return "";
+        }
+
         internal static string CommandPath(string command)
         {
             const string suffix="\" --tray";

@@ -23,7 +23,7 @@ namespace SurfacePenPeek
             try
             {
                 SurfacePenPeek.SettingsFile.VerifyPath(path);
-                lines = File.ReadAllLines(path);
+                lines = SurfacePenPeek.SettingsFile.ReadLines(path, 16384);
             }
             catch (IOException) { return settings; }
             catch (UnauthorizedAccessException) { return settings; }

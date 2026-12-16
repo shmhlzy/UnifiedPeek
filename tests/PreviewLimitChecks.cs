@@ -35,11 +35,29 @@ namespace TrackpadForceClick
                     for (int i = 0; i < 100; i++) nested.Append("<r>");
                     for (int i = 0; i < 100; i++) nested.Append("</r>");
                     WritePart(writer, "nested.xml", nested.ToString());
+                    WritePart(writer, "page.xml", "<FixedPage Width='960' Height='768'><Path/></FixedPage>");
+                    var attributes = new StringBuilder("<a");
+                    for (int i = 0; i < 128; i++) attributes.Append(" a" + i + "='1'");
+                    WritePart(writer, "attrs.xml", attributes.Append("/>").ToString());
                 }
                 memory.Position = 0;
                 using (var archive = new ZipArchive(memory, ZipArchiveMode.Read))
                 {
                     var xml = new PreviewXmlBudget(4096);
+                    var attrs = archive.GetEntry("attrs.xml");
+                    Check(Rejected(() => new PreviewXmlBudget(4096, 128).Read(attrs, 2048, CancellationToken.None)),
+                        "Attributes are included in the global node budget.", ref count);
+                    var shared = new PreviewXmlBudget(4096, 131);
+                    Check(shared.Read(attrs, 2048, CancellationToken.None).DocumentElement.Attributes.Count == 128,
+                        "A full tag fits exactly in the per-element limit.", ref count);
+                    var page = archive.GetEntry("page.xml");
+                    Check(Rejected(() => shared.ReadRoot(page, 2048, CancellationToken.None)),
+                        "The page header uses the remaining shared nodes.", ref count);
+                    Check(Rejected(() => new PreviewXmlBudget(4096).ReadRoot(page, 16, CancellationToken.None)) &&
+                        Rejected(() => new PreviewXmlBudget(16).ReadRoot(page, 2048, CancellationToken.None)),
+                        "The page header checks both declared and aggregate sizes.", ref count);
+                    Check(new PreviewXmlBudget(4096, 3).ReadRoot(page, 2048, CancellationToken.None).GetAttribute("Width") == "960",
+                        "Only the opening tag is needed for dimensions.", ref count);
                     var document = xml.Read(archive.GetEntry("normal.xml"), 2048, CancellationToken.None);
                     Check(document.DocumentElement.NamespaceURI == "urn:preview" && document.DocumentElement.InnerText == " text ",
                         "Bounded XML keeps namespace and significant text.", ref count);

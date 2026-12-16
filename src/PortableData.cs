@@ -36,8 +36,7 @@ namespace TrackpadForceClick
         {
             SettingsFile.VerifyPath(path, true);
             if (!File.Exists(path)) return null;
-            if (new FileInfo(path).Length > 256) return null;
-            var lines = File.ReadAllLines(path);
+            var lines = SettingsFile.ReadLines(path, 256);
             if (lines.Length != 2 || (lines[0] != "Logon=1" && lines[0] != "Logon=0") ||
                 (lines[1] != "Administrator=1" && lines[1] != "Administrator=0")) return null;
             return new StartupOptions(lines[0] == "Logon=1", lines[1] == "Administrator=1");
@@ -47,8 +46,7 @@ namespace TrackpadForceClick
         {
             if (options == null)
             {
-                SettingsFile.VerifyPath(path, true);
-                if (File.Exists(path)) File.Delete(path);
+                SettingsFile.Delete(path, true);
                 return;
             }
             SettingsFile.WriteLines(path, new[] { options.Logon ? "Logon=1" : "Logon=0",

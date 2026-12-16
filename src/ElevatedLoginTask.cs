@@ -293,8 +293,7 @@ namespace TrackpadForceClick
                 try
                 {
                     if (!MatchesTask((string)((dynamic)task).Xml, userSid, kind, out executable) ||
-                        (kind == ElevatedTaskKind.Manual && !MatchesManualTaskSecurity(
-                            (string)((dynamic)task).GetSecurityDescriptor(OwnerAndDaclInformation), userSid)))
+                        !MatchesTaskSecurity((string)((dynamic)task).GetSecurityDescriptor(OwnerAndDaclInformation), userSid, kind))
                         throw new InvalidOperationException("发现同名的启动任务，无法确认任务的内容和权限。");
                     return task;
                 }
@@ -319,29 +318,30 @@ namespace TrackpadForceClick
             return ns;
         }
 
-        internal static bool MatchesManualTaskSecurity(string securityDescriptor, string userSid)
+        internal static bool MatchesTaskSecurity(string securityDescriptor, string userSid, ElevatedTaskKind kind)
         {
+            if (string.IsNullOrEmpty(securityDescriptor)) return false;
             var security = new RawSecurityDescriptor(securityDescriptor);
             if (!Administrators.Equals(security.Owner) && !SystemAccount.Equals(security.Owner)) return false;
             if (security.DiscretionaryAcl == null ||
                 (security.ControlFlags & ControlFlags.DiscretionaryAclProtected) == 0) return false;
 
             var user = new SecurityIdentifier(userSid);
-            const int readAndExecute = (int)(FileSystemRights.ReadAndExecute | FileSystemRights.Synchronize);
-            const int genericReadAndExecute = unchecked((int)0xA0000000);
+            bool manual = kind == ElevatedTaskKind.Manual;
+            int required = (int)((manual ? FileSystemRights.ReadAndExecute : FileSystemRights.Read) | FileSystemRights.Synchronize);
+            int generic = manual ? unchecked((int)0xA0000000) : unchecked((int)0x80000000);
             int userRights = 0;
             foreach (GenericAce entry in security.DiscretionaryAcl)
             {
                 var ace = entry as CommonAce;
-                if (ace == null || ace.AceQualifier != AceQualifier.AccessAllowed || ace.AceFlags != AceFlags.None) return false;
+                if (ace == null || ace.IsCallback || ace.AceQualifier != AceQualifier.AccessAllowed || ace.AceFlags != AceFlags.None) return false;
                 if (Administrators.Equals(ace.SecurityIdentifier) || SystemAccount.Equals(ace.SecurityIdentifier)) continue;
                 if (!user.Equals(ace.SecurityIdentifier) ||
-                    (ace.AccessMask & ~(readAndExecute | genericReadAndExecute)) != 0)
+                    (ace.AccessMask & ~(required | generic)) != 0)
                     return false;
                 userRights |= ace.AccessMask;
             }
-            return (userRights & readAndExecute) == readAndExecute ||
-                (userRights & genericReadAndExecute) == genericReadAndExecute;
+            return (userRights & required) == required || (userRights & generic) == generic;
         }
 
         internal static bool MatchesTask(string taskXml, string userSid, ElevatedTaskKind kind, out string executablePath)
@@ -457,6 +457,12 @@ namespace TrackpadForceClick
         }
 
         private static string PrepareRuntime(string userSid, string sourceExe)
+        {
+            using (ElevationGuard.PinRuntime(sourceExe))
+                return PublishVerifiedRuntime(userSid, sourceExe);
+        }
+
+        private static string PublishVerifiedRuntime(string userSid, string sourceExe)
         {
             ValidateProgramFilesAncestors();
             var files = RuntimeFiles(sourceExe);

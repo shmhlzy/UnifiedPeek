@@ -85,7 +85,7 @@ namespace TrackpadForceClick
         internal bool KeyboardSelection { get; set; }
         internal SearchSource Search;
         internal int SearchPid;
-        internal string SearchPath;
+        internal string SearchPath, SearchImage;
         internal System.Windows.Rect SearchBounds = System.Windows.Rect.Empty;
         internal System.Windows.Rect PickerRowBounds = System.Windows.Rect.Empty;
         internal string PickerPreparedLocation;
@@ -248,6 +248,7 @@ namespace TrackpadForceClick
                                 (snapshot.CommonPicker ? snapshot.ShellView == start.ShellView : snapshot.Hit == start.Hit);
                     if (snapshot.Search != SearchSource.None && snapshot.SearchPath == null && start.Search == snapshot.Search &&
                         start.SearchPid == snapshot.SearchPid && snapshot.ShellView == start.ShellView &&
+                        string.Equals(start.SearchImage, snapshot.SearchImage, StringComparison.OrdinalIgnoreCase) &&
                         prefetchedOn == Thread.CurrentThread && prefetchedTarget != null)
                         snapshot.SearchPath = prefetchedTarget.SearchPath;
                     bool usePrefetched = same && prefetchedOn == Thread.CurrentThread && item != null;

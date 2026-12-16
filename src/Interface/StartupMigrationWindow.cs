@@ -122,7 +122,7 @@ namespace TrackpadForceClick
             var review=await Task.Run(()=>LoginStartup.ReviewMigration());
             if(generation!=reviewGeneration || IsDisposed || Disposing || exit)return;
             transferNotice.Text=review.Blocked ?? (review.Found ?
-                "旧版 UnifiedPeek 仍有启动登记。请点「处理旧版启动项」迁移到当前包，或只移除旧登记。" : "");
+                "旧版 UnifiedPeek 仍有启动登记。请点「处理旧版启动项」迁移到当前包，或只移除旧登记。" : review.PermissionNotice());
             transferNotice.Visible=transferNotice.Text.Length>0;
             if(review.Found && review.Blocked==null)
             {

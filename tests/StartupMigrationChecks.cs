@@ -37,6 +37,18 @@ namespace TrackpadForceClick
         {
             checks=0;
             var review=Fixture();
+            var residual = new StartupMigration { Manual = new StartupBinding { IsCurrent = true, Enabled = true } };
+            Check(residual.PermissionNotice().Contains("撤销"), "missing preference does not hide a manual authorization");
+            residual.Preference = "10";
+            Check(residual.PermissionNotice().Contains("撤销"), "ordinary logon and residual authorization");
+            residual.Preference = "11";
+            Check(residual.PermissionNotice() == "", "manual authorization matches preference");
+            residual.Manual.Enabled = false;
+            Check(residual.PermissionNotice().Contains("禁用"), "disabled manual task is labelled separately");
+            residual.Manual.IsCurrent = false;
+            Check(residual.PermissionNotice() == "", "a foreign task belongs to migration");
+            residual.Manual = null;
+            Check(residual.PermissionNotice().Contains("重新确认"), "preference alone is not saved authorization");
             string digest=review.Digest();
             Check(review.Found && review.Inventory().Contains(Previous) && review.NeedsAdmin(null),"old task discovery");
             var proposed=review.Suggested(null);

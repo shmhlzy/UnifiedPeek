@@ -26,9 +26,8 @@ namespace TrackpadForceClick
             try
             {
                 SettingsFile.VerifyPath(logPath);
-                var file = new FileInfo(logPath);
-                if (!file.Exists || file.Length > 65536) return;
-                foreach (string line in File.ReadAllLines(logPath))
+                if (!File.Exists(logPath)) return;
+                foreach (string line in SettingsFile.ReadLines(logPath, 65536))
                 {
                     if (line.Length == 0 || line.Length > 2048) continue;
                     if (entries.Count == Capacity) entries.Dequeue();
@@ -48,7 +47,7 @@ namespace TrackpadForceClick
             {
                 SettingsFile.VerifyPath(logPath);
                 if (enabled) SettingsFile.WriteLines(logPath, entries);
-                else if (File.Exists(logPath)) File.Delete(logPath);
+                else SettingsFile.Delete(logPath);
             }
             catch (IOException ex) { LogError(ex); }
             catch (UnauthorizedAccessException ex) { LogError(ex); }

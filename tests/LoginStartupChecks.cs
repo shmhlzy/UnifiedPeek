@@ -34,7 +34,8 @@ namespace TrackpadForceClick
             return 4 + CheckOptions() + CheckTransitions() + CheckManualTransitions() +
                 CheckTaskDefinition(ElevatedTaskKind.Logon) + CheckTaskDefinition(ElevatedTaskKind.Manual) +
                 CheckTaskNames() + CheckTaskPermissions(ElevatedTaskKind.Logon) + CheckTaskPermissions(ElevatedTaskKind.Manual) +
-                CheckManualTaskRecognition() + CheckManualTaskPermissionRecognition();
+                CheckManualTaskRecognition() + CheckTaskPermissionRecognition(ElevatedTaskKind.Manual) +
+                CheckTaskPermissionRecognition(ElevatedTaskKind.Logon);
         }
 
         private static int CheckOptions()
@@ -256,21 +257,23 @@ namespace TrackpadForceClick
             return count;
         }
 
-        private static int CheckManualTaskPermissionRecognition()
+        private static int CheckTaskPermissionRecognition(ElevatedTaskKind kind)
         {
-            string manual = ElevatedLoginTask.TaskSecurityDescriptor(UserSid, ElevatedTaskKind.Manual);
-            int count = Check(ElevatedLoginTask.MatchesManualTaskSecurity(manual, UserSid),
-                "The current user's read-and-execute descriptor is valid for the manual task.");
+            string task = ElevatedLoginTask.TaskSecurityDescriptor(UserSid, kind);
+            bool manual = kind == ElevatedTaskKind.Manual;
+            int count = Check(ElevatedLoginTask.MatchesTaskSecurity(task, UserSid, kind),
+                "The task accepts its own descriptor: " + kind);
             foreach (string unauthorized in new[] {
-                ElevatedLoginTask.TaskSecurityDescriptor(UserSid, ElevatedTaskKind.Logon),
-                manual.Replace("FRFX", "FA"),
-                manual + "(A;;FRFX;;;BU)",
-                manual.Replace("O:BA", "O:" + UserSid),
-                manual.Replace("D:P", "D:")
+                ElevatedLoginTask.TaskSecurityDescriptor(UserSid, manual ? ElevatedTaskKind.Logon : ElevatedTaskKind.Manual),
+                task.Replace(manual ? "FRFX" : "FR", "FA"),
+                task + "(A;;FRFX;;;BU)",
+                task.Replace("O:BA", "O:" + UserSid),
+                task.Replace("D:P", "D:"),
+                task.Replace(UserSid,OtherSid), null
             })
             {
-                count += Check(!ElevatedLoginTask.MatchesManualTaskSecurity(unauthorized, UserSid),
-                    "Refuse to run a manual task with unexpected ownership or execution permissions.");
+                count += Check(!ElevatedLoginTask.MatchesTaskSecurity(unauthorized, UserSid, kind),
+                    "Reject unexpected ownership or permissions: " + kind);
             }
             return count;
         }

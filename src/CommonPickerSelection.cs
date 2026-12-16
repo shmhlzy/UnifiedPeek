@@ -133,7 +133,8 @@ namespace TrackpadForceClick
 
         private static bool IsSameRow(PreviewTarget target, PickerControls controls, AutomationElement hit, string name, bool checkParent)
         {
-            if (!Native.IsWindowVisible(target.Foreground) || !Native.IsWindowVisible(target.ShellView) ||
+            if (!Native.OwnedBy(target.Foreground, (int)controls.ProcessId) || !Native.OwnedBy(target.ShellView, (int)controls.ProcessId) ||
+                !Native.IsWindowVisible(target.Foreground) || !Native.IsWindowVisible(target.ShellView) ||
                 Native.GetAncestor(target.ShellView, 2) != target.Foreground) return false;
             var row = hit.Cached;
             if (!checkParent)
@@ -163,7 +164,10 @@ namespace TrackpadForceClick
         {
             fresh = false;
             uint processId;
-            if (Native.GetWindowThreadProcessId(target.Foreground, out processId) == 0) return null;
+            if (Native.GetWindowThreadProcessId(target.Foreground, out processId) == 0 ||
+                Native.ClassName(target.Foreground) != Preview.CommonDialogClass ||
+                !Native.OwnedBy(target.ShellView, (int)processId) ||
+                Native.GetAncestor(target.ShellView, 2) != target.Foreground) return null;
             var old = currentPicker;
             if (old != null && old.Dialog == target.Foreground && old.View == target.ShellView && old.ProcessId == processId)
                 return old;

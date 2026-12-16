@@ -64,9 +64,10 @@ namespace TrackpadForceClick
                 !SupportsList(SearchSource.Custom,listClass))) return null;
             uint pid;
             if (Native.GetWindowThreadProcessId(root, out pid) == 0 || !Native.OwnedBy(hit, (int)pid)) return null;
-            SearchSource source = Identify(Native.ProcessImage((int)pid), Native.ClassName(root));
+            string image = Native.ProcessImage((int)pid);
+            SearchSource source = Identify(image, Native.ClassName(root));
             if (!SupportsList(source,listClass)) return null;
-            return CreateTarget(root,foregroundAtDown,hit,(int)pid,source,point);
+            return CreateTarget(root,foregroundAtDown,hit,(int)pid,source,point,image);
         }
 
         [ThreadStatic] private static WindowIdentity lastKeyboardWindow;
@@ -75,7 +76,7 @@ namespace TrackpadForceClick
         {
             internal IntPtr Window;
             internal int ProcessId;
-            internal string ClassName;
+            internal string ClassName, Image;
             internal object SearchPrograms;
             internal SearchSource Source;
         }
@@ -99,7 +100,8 @@ namespace TrackpadForceClick
             if (!CustomSearchPrograms.HasEntries && !IsEverythingWindow(windowClass)) return null;
             uint pid;
             if (Native.GetWindowThreadProcessId(root, out pid) == 0) return null;
-            SearchSource source = IdentifyKeyboardWindow(root, (int)pid, windowClass);
+            var window = IdentifyKeyboardWindow(root, (int)pid, windowClass);
+            SearchSource source = window.Source;
             if (source == SearchSource.None) return null;
             IntPtr list = Native.SingleVisibleChild(root, type => SupportsList(source,type), null);
             Native.Rect bounds;
@@ -108,29 +110,37 @@ namespace TrackpadForceClick
                 bounds.Left >= bounds.Right || bounds.Top >= bounds.Bottom) return null;
             var point = new Point(bounds.Left + (bounds.Right - bounds.Left) / 2,
                 bounds.Top + (bounds.Bottom - bounds.Top) / 2);
-            var target = CreateTarget(root, root, list, (int)pid, source, point);
+            var target = CreateTarget(root, root, list, (int)pid, source, point, window.Image);
             target.KeyboardSelection = true;
             return target;
         }
 
-        private static SearchSource IdentifyKeyboardWindow(IntPtr root, int pid, string windowClass)
+        private static WindowIdentity IdentifyKeyboardWindow(IntPtr root, int pid, string windowClass)
         {
             object searchPrograms = CustomSearchPrograms.Identity;
             var cached = lastKeyboardWindow;
             if (cached != null && cached.Window == root && cached.ProcessId == pid &&
                 cached.ClassName == windowClass && ReferenceEquals(cached.SearchPrograms, searchPrograms))
-                return cached.Source;
-            var source = Identify(Native.ProcessImage(pid), windowClass);
+                return cached;
+            string image = Native.ProcessImage(pid);
             lastKeyboardWindow = new WindowIdentity { Window = root, ProcessId = pid, ClassName = windowClass,
-                SearchPrograms = searchPrograms, Source = source };
-            return source;
+                SearchPrograms = searchPrograms, Image = image, Source = Identify(image, windowClass) };
+            return lastKeyboardWindow;
         }
 
         private static PreviewTarget CreateTarget(IntPtr root, IntPtr foregroundAtDown, IntPtr list,
-            int pid, SearchSource source, Point point)
+            int pid, SearchSource source, Point point, string image)
         {
-            return new PreviewTarget { Search = source, SearchPid = pid, ShellView = list, Hit = list,
+            return new PreviewTarget { Search = source, SearchPid = pid, SearchImage = image, ShellView = list, Hit = list,
                 Foreground = root, ForegroundAtDown = foregroundAtDown, Point = point };
+        }
+
+        // Bind a pending lookup to the original process image. This detects a
+        // stale/reused window, it does not authenticate the publisher.
+        internal static bool SameImage(PreviewTarget target, string image, string windowClass)
+        {
+            return target.Search != SearchSource.None && !string.IsNullOrEmpty(image) &&
+                string.Equals(target.SearchImage, image, IgnoreCase) && Identify(image, windowClass) == target.Search;
         }
 
         internal static PreviewTarget Capture(IntPtr root, IntPtr atDown)
@@ -331,8 +341,7 @@ namespace TrackpadForceClick
                 !Native.OwnedBy(target.ShellView,target.SearchPid) || !Native.IsWindowVisible(target.ShellView) ||
                 Native.GetAncestor(target.ShellView,2) != target.Foreground) return null;
             // A pending selection can finish after the user has removed the program.
-            if (target.Search == SearchSource.Custom &&
-                Identify(Native.ProcessImage(target.SearchPid),Native.ClassName(target.Foreground)) != SearchSource.Custom)
+            if (!SameImage(target, Native.ProcessImage(target.SearchPid), Native.ClassName(target.Foreground)))
             { issue = SelectionIssue.SearchRowChanged; return null; }
             if (Native.HasTextInputFocus(target.Foreground,target.ShellView))
             { issue = SelectionIssue.Editing; return null; }
@@ -359,7 +368,8 @@ namespace TrackpadForceClick
             if (path == null) { issue = SelectionIssue.SearchPathUnavailable; return null; }
             if (target.SearchPath != null && !string.Equals(path, target.SearchPath, StringComparison.Ordinal))
             { issue = SelectionIssue.SearchRowChanged; return null; }
-            if (row.Current.Name != name ||
+            if (!Native.OwnedBy(target.Foreground, target.SearchPid) || !Native.OwnedBy(target.ShellView, target.SearchPid) ||
+                Native.GetAncestor(target.ShellView,2) != target.Foreground || row.Current.Name != name ||
                 (!target.KeyboardSelection && !AtPoint(list.Current.BoundingRectangle, row.Current.BoundingRectangle, target.Point)) ||
                 ((selectionBased || target.KeyboardSelection) && !IsOnlySelected(target, list, row)))
             { issue = SelectionIssue.SearchRowChanged; return null; }

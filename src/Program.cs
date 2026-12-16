@@ -16,9 +16,9 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("UnifiedPeek")]
 [assembly: AssemblyProduct("UnifiedPeek")]
 [assembly: AssemblyDescription("键盘、妙控板与手写笔文件预览")]
-[assembly: AssemblyVersion("0.5.3.0")]
-[assembly: AssemblyFileVersion("0.5.3.0")]
-[assembly: AssemblyInformationalVersion("0.5.3")]
+[assembly: AssemblyVersion("0.5.4.0")]
+[assembly: AssemblyFileVersion("0.5.4.0")]
+[assembly: AssemblyInformationalVersion("0.5.4")]
 
 namespace TrackpadForceClick
 {
@@ -36,6 +36,22 @@ namespace TrackpadForceClick
         [STAThread]
         private static void Main(string[] args)
         {
+            ElevationGuard.RememberImage();
+            if (!ElevationGuard.CheckLaunch(ref args)) { Environment.ExitCode = 3; return; }
+            string recovery = null;
+            if (args.Length == 0 || args[0] == "--tray" || args[0] == "--cleanup" ||
+                args[0] == UpdateRunner.FinishArg || args[0] == UpdateRunner.WindowArg)
+            {
+                try { recovery = UpdatePackage.Recover(PortableData.Root); }
+                catch (Exception ex)
+                {
+                    if (args.Length == 0 || args[0] != "--tray")
+                        MessageBox.Show("更新仍在进行或未能恢复。请等待更新结束后重试，仍失败时请保留备份并完整解压到新文件夹。\n" +
+                            PortableData.Root + "\n" + ex.Message, ProductName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    Environment.ExitCode = 3;
+                    return;
+                }
+            }
             if (UpdateRunner.Handle(args)) return;
             if (LocalPreviewPdf.RunWorkerIfRequested(args)) return;
             if (LocalPreviewDwg.RunWorkerIfRequested(args)) return;
@@ -89,7 +105,7 @@ namespace TrackpadForceClick
                 else if (args.Length == 0 || args[0] != UpdateRunner.FinishArg) RevealRunningTray(trayOnly);
                 return;
             }
-            string startupStatus = null;
+            string startupStatus = recovery;
             if (manuallyConfirmed)
             {
                 try { startupStatus = LoginStartup.AuthorizeManualTask(executable); }
@@ -125,6 +141,8 @@ namespace TrackpadForceClick
             {
                 startupStatus = "管理员启动失败，本次以普通权限启动：" + e.Message;
             }
+            catch (IOException e) { startupStatus = "管理员启动失败，本次以普通权限启动：" + e.Message; }
+            catch (UnauthorizedAccessException e) { startupStatus = "管理员启动失败，本次以普通权限启动：" + e.Message; }
             RunTray(trayOnly, startupStatus);
         }
 
@@ -217,15 +235,21 @@ namespace TrackpadForceClick
 
         internal static Preferences ReadFile(string path)
         {
+            const int maxBytes = 256 * 1024;
             try
             {
                 VerifySettingsPath(path);
                 using (var input = File.OpenRead(path))
-                using (var reader = XmlReader.Create(input, new XmlReaderSettings {
-                    DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null
-                }))
                 {
-                    var p = (Preferences)new XmlSerializer(typeof(Preferences)).Deserialize(reader);
+                    if (input.Length == 0 || input.Length > maxBytes) return null;
+                    Preferences p;
+                    using (var reader = XmlReader.Create(input, new XmlReaderSettings {
+                        DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = maxBytes
+                    }))
+                    {
+                        p = (Preferences)new XmlSerializer(typeof(Preferences)).Deserialize(reader);
+                        if (p == null || reader.MoveToContent() != XmlNodeType.None) return null;
+                    }
                     p.Threshold = Math.Min(255, Math.Max(1, p.Threshold));
                     p.Rise = Math.Min(100, Math.Max(1, p.Rise));
                     p.Strength = Math.Min(100, Math.Max(1, p.Strength));
@@ -238,36 +262,15 @@ namespace TrackpadForceClick
                 }
             }
             catch (IOException) { }
+            catch (XmlException) { }
             catch (InvalidOperationException) { }
             catch (UnauthorizedAccessException) { }
             return null;
         }
         internal void Save()
         {
-            VerifySettingsPath(SettingsFile);
-            Directory.CreateDirectory(Folder);
-            string pending = Path.Combine(Folder, "settings-" + Guid.NewGuid().ToString("N") + ".tmp");
-            bool created = false;
-            try
-            {
-                using (var output = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                {
-                    created = true;
-                    new XmlSerializer(typeof(Preferences)).Serialize(output, this);
-                }
-                VerifySettingsPath(SettingsFile);
-                if (File.Exists(SettingsFile)) File.Replace(pending, SettingsFile, null);
-                else File.Move(pending, SettingsFile);
-            }
-            finally
-            {
-                if (created)
-                {
-                    try { VerifySettingsPath(pending); File.Delete(pending); }
-                    catch (IOException) { }
-                    catch (UnauthorizedAccessException) { }
-                }
-            }
+            SurfacePenPeek.SettingsFile.Write(SettingsFile, output =>
+                new XmlSerializer(typeof(Preferences)).Serialize(output, this));
         }
 
         private static void VerifySettingsPath(string path)
@@ -555,16 +558,23 @@ namespace TrackpadForceClick
                 DetectOldStartup();
                 return;
             }
-            if ((!appliedStartup.Logon && desired.Logon) || (!appliedStartup.Administrator && desired.Administrator))
+            bool revokeManual = !desired.Administrator && !appliedStartup.Administrator &&
+                StartupMigration.Active(previous.Manual) && previous.Manual.IsCurrent;
+            bool enable = (!appliedStartup.Logon && desired.Logon) || (!appliedStartup.Administrator && desired.Administrator);
+            if (previous.Blocked != null || revokeManual || enable)
             {
                 string detail = desired.Administrator ?
                     "管理员启动会在任务计划程序中保存授权，并在 Program Files 中存放受保护的程序副本。" :
                     "登录启动会在当前账户的注册表 Run 项中记录程序路径。";
-                if (MessageBox.Show(this, detail + "\n\n直接移动、覆盖或删除便携包可能留下这些项目。请先使用“移除启动项与管理员授权”，再从托盘退出。\n\n继续启用吗？",
-                    "启动与权限", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                string prompt = enable ? detail + "\n\n直接移动、覆盖或删除便携包可能留下这些项目。请先使用“移除启动项与管理员授权”，再从托盘退出。\n\n" : "";
+                if (revokeManual) prompt += "本包仍有手动管理员授权。保存本次启动设置会同时撤销该授权。\n\n";
+                if (previous.Blocked != null || MessageBox.Show(this, prompt + "继续保存吗？",
+                    "启动与权限", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 {
-                    priorStartup.Enabled=cleanupStartup.Enabled=true;
+                    if (previous.Blocked != null) Report(previous.Blocked);
+                    priorStartup.Enabled = cleanupStartup.Enabled = true;
                     SyncStartupOptions();
+                    DetectOldStartup();
                     return;
                 }
             }

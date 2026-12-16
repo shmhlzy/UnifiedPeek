@@ -22,6 +22,11 @@ namespace TrackpadForceClick
             test(SearchResultSelection.Identify("OtherSearch.exe","EVERYTHING") == SearchSource.None, "same window class from another process");
             test(!SearchResultSelection.IsList("CUSTOM_LISTVIEW"), "reject unrelated list controls");
             test(SearchResultSelection.Identify("OtherEverything.exe","EVERYTHING") == SearchSource.None, "unrelated list");
+            var pending = new PreviewTarget { Search = SearchSource.Everything, SearchImage = @"C:\Tools\Everything.exe" };
+            test(SearchResultSelection.SameImage(pending, @"C:\Tools\EVERYTHING.exe","EVERYTHING"), "same search process image");
+            test(!SearchResultSelection.SameImage(pending, @"D:\Other\Everything.exe","EVERYTHING"), "changed full image path");
+            test(!SearchResultSelection.SameImage(pending, pending.SearchImage,"#32770") &&
+                !SearchResultSelection.SameImage(pending, null,"EVERYTHING"), "changed or inaccessible search source");
             test(SearchResultSelection.IsList("EVERYTHING_LISTVIEW") && SearchResultSelection.IsList("SysListView32") &&
                 !SearchResultSelection.IsList("SysHeader32") && !SearchResultSelection.IsList("Edit"), "only the list is a target");
             var mappedColumns = new[] { "名称", "路径", "类型", "大小", "修改时间" };

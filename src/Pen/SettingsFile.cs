@@ -7,6 +7,21 @@ namespace SurfacePenPeek
 {
     internal static class SettingsFile
     {
+        internal static string[] ReadLines(string path, int maximumBytes)
+        {
+            using (var input = File.OpenRead(path))
+            {
+                if (input.Length > maximumBytes) return new string[0];
+                var lines = new List<string>();
+                using (var reader = new StreamReader(input))
+                {
+                    string line;
+                    while ((line = reader.ReadLine()) != null) lines.Add(line);
+                }
+                return lines.ToArray();
+            }
+        }
+
         internal static void VerifyPath(string path, bool? rejectReparsePoints = null)
         {
             if (!(rejectReparsePoints ?? !PreviewToolPolicy.CanLaunchThirdParty)) return;
@@ -24,9 +39,35 @@ namespace SurfacePenPeek
 
         internal static void WriteLines(string path, IEnumerable<string> lines, bool? rejectReparsePoints = null)
         {
+            Write(path, stream => {
+                using (var writer = new StreamWriter(stream, new UTF8Encoding(false), 1024, true))
+                    foreach (string line in lines) writer.WriteLine(line);
+            }, rejectReparsePoints);
+        }
+
+        internal static void Delete(string path, bool? rejectReparsePoints = null)
+        {
+            path = Path.GetFullPath(path);
+            VerifyPath(path, rejectReparsePoints);
+            if (!File.Exists(path)) return;
+            using ((rejectReparsePoints ?? !PreviewToolPolicy.CanLaunchThirdParty) ?
+                PinnedPath.DirectoryPath(Path.GetDirectoryName(path), false) : null)
+            {
+                VerifyPath(path, rejectReparsePoints);
+                File.Delete(path);
+            }
+        }
+
+        internal static void Write(string path, Action<Stream> write, bool? rejectReparsePoints = null)
+        {
             path = Path.GetFullPath(path);
             string directory = Path.GetDirectoryName(path);
             VerifyPath(path, rejectReparsePoints);
+            if (rejectReparsePoints ?? !PreviewToolPolicy.CanLaunchThirdParty)
+            {
+                PinnedPath.Publish(path, write);
+                return;
+            }
             Directory.CreateDirectory(directory);
 
             string pending = Path.Combine(directory, Guid.NewGuid().ToString("N") + ".tmp");
@@ -37,8 +78,7 @@ namespace SurfacePenPeek
                 using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     created = true;
-                    using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
-                        foreach (string line in lines) writer.WriteLine(line);
+                    write(stream);
                 }
 
                 VerifyPath(path, rejectReparsePoints);

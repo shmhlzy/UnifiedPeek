@@ -64,12 +64,7 @@ namespace TrackpadForceClick
             int parent = OwnPid();
             string image = ProcessImage(parent);
             if (string.IsNullOrEmpty(image)) throw new IOException("无法确定提权助手的程序路径。");
-            return Process.Start(new ProcessStartInfo(image)
-            {
-                Arguments = command + " " + parent.ToString(CultureInfo.InvariantCulture) + " " + nonce,
-                WorkingDirectory = Environment.SystemDirectory,
-                UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden
-            });
+            return ElevationGuard.Start(image, command + " " + parent.ToString(CultureInfo.InvariantCulture) + " " + nonce, true);
         }
 
         internal static Task WaitForConnection(NamedPipeServerStream server)

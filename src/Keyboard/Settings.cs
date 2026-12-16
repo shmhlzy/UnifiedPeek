@@ -25,7 +25,7 @@ namespace KeyboardPeek
             {
                 SurfacePenPeek.SettingsFile.VerifyPath(path);
                 if (!File.Exists(path)) return Defaults;
-                var lines = File.ReadAllLines(path);
+                var lines = SurfacePenPeek.SettingsFile.ReadLines(path, 16384);
                 uint modifiers;
                 ushort key;
                 if (lines.Length != 4 ||

@@ -11,7 +11,7 @@ using SurfacePenPeek;
 namespace TrackpadForceClick
 {
     // No archive entry is ever interpreted as a destination path. Paths come from Files only.
-    internal sealed class UpdatePackage
+    internal sealed partial class UpdatePackage
     {
         internal const long MaxArchive = 64L*1024*1024;
         internal const string Prefix = ".UnifiedPeek-update-";
@@ -38,7 +38,7 @@ namespace TrackpadForceClick
             using (var f=File.OpenRead(file)) return Hash(f);
         }
 
-        private static string Hash(Stream stream)
+        internal static string Hash(Stream stream)
         {
             using(var sha=SHA256.Create())
                 return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","");
@@ -89,7 +89,8 @@ namespace TrackpadForceClick
                 stream.Position=0;
                 using (var archive=new ZipArchive(stream,ZipArchiveMode.Read))
                 {
-                    if (archive.Entries.Count!=Files.Length) throw new InvalidDataException("安装包文件清单不匹配。");
+                    if (archive.Entries.Count!=Files.Length) throw new InvalidDataException(
+                        "新版文件清单与当前更新器不兼容，未替换文件。请从发行页下载完整便携包并解压到新目录。");
                     long remaining=128L*1024*1024;
                     foreach (string name in Files)
                     {
@@ -121,6 +122,7 @@ namespace TrackpadForceClick
                                     sha.TransformBlock(buffer,0,count,buffer,0);
                                 }
                                 if (left!=0) throw new InvalidDataException("安装包文件不完整。");
+                                if (output != null) output.Flush(true);
                                 sha.TransformFinalBlock(new byte[0],0,0);
                             }
                             expected[name]=BitConverter.ToString(sha.Hash).Replace("-","");
@@ -142,9 +144,55 @@ namespace TrackpadForceClick
                 throw new InvalidDataException("主程序身份或版本与发行页不符。");
         }
 
+        // Use the verified archive's hashes, including components that did not
+        // need replacing. Keep the files pinned until the elevated helper exits.
+        internal PinnedPath PinInstalled()
+        {
+            if (expected.Count != Files.Length) throw new InvalidOperationException("尚未校验更新包。");
+            var pin = PinnedPath.DirectoryPath(Root, false);
+            try
+            {
+                foreach (string name in Files)
+                    if (Hash(pin.PinFile(Path.Combine(Root, name))) != expected[name])
+                        throw new IOException("更新文件已变化，已停止重新授权：" + name);
+                return pin;
+            }
+            catch { pin.Dispose(); throw; }
+        }
+
+        internal string InstalledDigest()
+        {
+            return TransferTransaction.Digest(Files.Select(name => expected[name]).ToArray());
+        }
+
+        internal static string ReadInstalledDigest(string root)
+        {
+            return TransferTransaction.Digest(Files.Select(name => {
+                string path = Path.Combine(root, name);
+                CheckPath(path);
+                return Hash(path);
+            }).ToArray());
+        }
+
         internal void Install(Action finish,Action<string> afterWrite)
         {
             if (Changes.Count==0 || expected.Count!=Files.Length) throw new InvalidOperationException("尚未校验更新包。");
+            bool keepJournal = false;
+            var journal = BeginJournal();
+            try
+            {
+                InstallFiles(finish, afterWrite);
+            }
+            catch (AggregateException) { keepJournal = true; throw; }
+            finally
+            {
+                journal.Dispose();
+                if (!keepJournal) EndJournal();
+            }
+        }
+
+        private void InstallFiles(Action finish, Action<string> afterWrite)
+        {
             var written=new List<string>();
             try
             {
@@ -156,9 +204,17 @@ namespace TrackpadForceClick
                         throw new IOException("更新期间文件发生变化 "+file);
                     Directory.CreateDirectory(Path.GetDirectoryName(dest));
                     CheckPath(dest);
-                    if (before[file]==null) File.Move(temp,dest);
-                    else File.Replace(temp,dest,old);
-                    written.Add(file);
+                    if (before[file]==null)
+                    {
+                        File.Move(temp,dest);
+                        written.Add(file);
+                    }
+                    else
+                    {
+                        // Replace can report failure after moving the old file.
+                        written.Add(file);
+                        File.Replace(temp,dest,old);
+                    }
                     if(afterWrite!=null) afterWrite(file);
                 }
                 foreach (string file in Files)
@@ -177,15 +233,7 @@ namespace TrackpadForceClick
                 {
                     try
                     {
-                        string dest=Path.Combine(Root,name), old=Part(name,true);
-                        CheckPath(dest); CheckPath(old);
-                        if (Hash(dest)!=expected[name]) throw new IOException("更新后文件再次改变 "+name);
-                        if (before[name]==null) File.Delete(dest);
-                        else
-                        {
-                            if (Hash(old)!=before[name]) throw new IOException("备份已改变 "+name);
-                            File.Replace(old,dest,null);
-                        }
+                        RestoreFile(name, false);
                     }
                     catch (Exception ex) { errors.Add(ex); }
                 }

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -90,14 +91,30 @@ namespace TrackpadForceClick
                 done++;undo.Push(()=>done--);
             }),"failed update");
             Assert(done==0,"task rollback");
+            ElevationGuard.RememberImage();
+            var launch = new[] {"--helper", "--launch-sha256", new string('0',64)};
+            Assert(!ElevationGuard.CheckLaunch(ref launch), "reject a changed launch image");
+            launch[2]=UpdatePackage.Hash(typeof(PortableUpdateChecks).Assembly.Location);
+            Assert(ElevationGuard.CheckLaunch(ref launch) && launch.SequenceEqual(new[] {"--helper"}), "preserve exact helper arguments");
             Files();
             Console.WriteLine("Portable updater: {0} checks passed.",count);
             return count;
         }
 
+        internal static int Interrupt(string id, string stageId, string stop)
+        {
+            if (!UpdatePackage.ValidId(id) || !UpdatePackage.ValidId(stageId) ||
+                (stop != "README.md" && stop != "UnifiedPeek.exe")) return 1;
+            var fixture = new UpdatePackage(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"update-fixture-"+id),stageId);
+            fixture.Verify(UpdatePackage.Hash(fixture.Archive),new Version(9,10,1),CancellationToken.None,false);
+            fixture.Install(delegate {}, name => { if (name == stop) Environment.Exit(77); });
+            return 2;
+        }
+
         private static void Files()
         {
-            string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"update-fixture-"+Guid.NewGuid().ToString("N"));
+            string id=Guid.NewGuid().ToString("N");
+            string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"update-fixture-"+id);
             Directory.CreateDirectory(root);
             var pack=new UpdatePackage(root,Guid.NewGuid().ToString("N"));
             pack.Create();
@@ -136,6 +153,17 @@ namespace TrackpadForceClick
             Action stage=()=>pack.Verify(UpdatePackage.Hash(pack.Archive),target,CancellationToken.None,true);
             archive(true);
             Reject(stage,"unlisted ZIP entry");
+            foreach (var change in new[] {"add","remove"})
+            {
+                archive(false);
+                using (var file = File.Open(pack.Archive, FileMode.Open, FileAccess.ReadWrite))
+                using (var zip = new ZipArchive(file, ZipArchiveMode.Update))
+                {
+                    if (change == "add") zip.CreateEntry("other.dll");
+                    else zip.GetEntry("System.Memory.dll").Delete();
+                }
+                Reject(stage,"unexpected package layout: " + change);
+            }
             pack.Clear();pack.Create();archive(false);
             Reject(()=>pack.Verify(new string('F',64),target,CancellationToken.None,true),"archive hash");
             stage();
@@ -146,8 +174,74 @@ namespace TrackpadForceClick
             pack.Clear();pack.Create();archive(false);stage();
             Reject(()=>pack.Install(delegate{},name=>{throw new IOException("busy");}),"partial install");
             Assert(File.ReadAllText(Path.Combine(root,"README.md"))=="original README.md","partial rollback");
+            Action<string> interrupt = stop => {
+                pack.Clear(); pack.Create(); archive(false); stage();
+                using (ElevationGuard.PinRuntime(typeof(PortableUpdateChecks).Assembly.Location))
+                using (var worker = Process.Start(new ProcessStartInfo(typeof(PortableUpdateChecks).Assembly.Location,
+                    "--interrupt-fixture " + id + " " + pack.Id + " " + stop) { UseShellExecute=false, CreateNoWindow=true }))
+                    Assert(worker.WaitForExit(15000) && worker.ExitCode==77, "worker stopped after "+stop);
+            };
+            if (!LoginStartup.IsAdministrator)
+            {
+                string readme = Path.Combine(root,"README.md");
+                string record = Path.Combine(root,UpdatePackage.JournalName);
+                pack.Clear(); pack.Create(); archive(false); stage();
+                FileStream locked = null;
+                bool incomplete = false;
+                try
+                {
+                    pack.Install(delegate {}, name => {
+                        locked = File.Open(readme,FileMode.Open,FileAccess.Read,FileShare.None);
+                        throw new IOException("synthetic rollback failure");
+                    });
+                }
+                catch (AggregateException) { incomplete = true; }
+                finally { if (locked != null) locked.Dispose(); }
+                Assert(incomplete && File.Exists(record) && UpdatePackage.Recover(root)!=null &&
+                    File.ReadAllText(readme)=="original README.md","retry failed rollback after lock release");
+                File.Delete(readme);
+                interrupt("README.md");
+                Assert(UpdatePackage.Recover(root)!=null && !File.Exists(readme),"remove verified new file without a predecessor");
+                File.WriteAllText(readme,"original README.md");
+                interrupt("README.md");
+                Assert(File.ReadAllText(readme)=="updated" && File.Exists(record), "interrupted install recorded");
+                string backup = Directory.GetFiles(pack.Stage,"old-*.bin").Single();
+                File.WriteAllText(backup,"damaged");
+                Reject(()=>UpdatePackage.Recover(root),"broken backup");
+                Assert(File.Exists(record) && File.ReadAllText(readme)=="updated", "failed recovery preserves evidence");
+                File.WriteAllText(backup,"original README.md");
+                var bytes = File.ReadAllBytes(record);
+                File.WriteAllText(record,"invalid");
+                Reject(()=>UpdatePackage.Recover(root),"damaged journal");
+                File.WriteAllBytes(record,bytes);
+                File.WriteAllText(readme,"personal edit");
+                Reject(()=>UpdatePackage.Recover(root),"unexpected local edit");
+                Assert(File.ReadAllText(readme)=="personal edit" && File.Exists(record),"leave changes for inspection");
+                File.WriteAllText(readme,"updated");
+                Assert(UpdatePackage.Recover(root)!=null && File.ReadAllText(readme)=="original README.md" &&
+                    UpdatePackage.Recover(root)==null,"startup restores partial update exactly once");
+                interrupt("UnifiedPeek.exe");
+                Assert(UpdatePackage.Recover(root)!=null && UpdatePackage.Hash(Path.Combine(root,"UnifiedPeek.exe"))==
+                    UpdatePackage.Hash(fixture) && File.ReadAllText(readme)=="updated" && !File.Exists(record),
+                    "verify completed file set after worker exit");
+                File.WriteAllText(readme,"original README.md");
+                File.WriteAllText(Path.Combine(root,"UnifiedPeek.exe"),"original UnifiedPeek.exe");
+            }
             pack.Clear();pack.Create();archive(false);stage();
-            pack.Install(delegate{},null);
+            pack.Install(delegate {
+                string exe = Path.Combine(root,"UnifiedPeek.exe");
+                using (pack.PinInstalled())
+                {
+                    Assert(UpdatePackage.ReadInstalledDigest(root)==pack.InstalledDigest(),"helper sees the verified bytes");
+                    Reject(()=>File.Move(exe,exe+".moved"),"renaming the held EXE");
+                    Reject(()=>File.WriteAllText(dll,"changed"),"modifying a held dependency");
+                }
+                Reject(()=>ElevationGuard.PinImage(exe,new string('0',64)).Dispose(),"wrong launch hash");
+                string readme = Path.Combine(root,"README.md");
+                File.WriteAllText(readme,"changed");
+                Reject(()=>pack.PinInstalled().Dispose(),"post-verify change before handoff");
+                File.WriteAllText(readme,"updated");
+            },null);
             Assert(UpdatePackage.Hash(Path.Combine(root,"UnifiedPeek.exe"))==UpdatePackage.Hash(fixture),"new exe");
             Assert(File.GetLastWriteTimeUtc(dll)==stamp,"unchanged component timestamp");
             Assert(personal.All(f=>File.ReadAllText(Path.Combine(root,f))=="original "+f),"settings and logs untouched");
