@@ -15,6 +15,7 @@ namespace TrackpadForceClick
             ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Vertical, AccessibleName = "当前账户检查结果" };
         private readonly SoftButton remove = new SoftButton { Name = "RemoveReviewed", Destructive = true,
             Text = "移除所列项目", Enabled = false };
+        private readonly SoftButton previous = new SoftButton { Text="处理旧版启动项…",Name="PreviousStartup" };
         private readonly SoftButton refresh = new SoftButton { Name = "RefreshStartup", Text = "重新检查" };
         private readonly SoftButton close = new SoftButton { DialogResult = DialogResult.Cancel, Text = "关闭" };
         private readonly Label status = new Label { AutoSize = true, Dock = DockStyle.Fill };
@@ -45,14 +46,15 @@ namespace TrackpadForceClick
             var note = new Label { AutoSize = true, Dock = DockStyle.Fill, Text =
                 "只移除当前账户下这个便携包的启动项、授权和受保护副本。其他设置、日志和驱动都会保留。" };
             var help = new Label { AutoSize = true, Dock = DockStyle.Fill, ForeColor = SettingsTheme.Muted, Text =
-                "副本被占用时，请退出托盘，按住 Shift 双击本包的 UnifiedPeek.exe 再试。清理旧版本或已删除的便携包，请看 README.md 中的手动清理步骤。" };
+                "副本被占用时，请退出托盘，按住 Shift 双击本包的 UnifiedPeek.exe 再试。其他版本的登记请点“处理旧版启动项”。历史副本的手动清理方法见 README.md。" };
             inventory.MinimumSize = new Size(0,unit*4);
             inventory.Margin = new Padding(0,unit/3,0,unit/2);
             package.Height = unit * 2 + unit / 2;
             package.Margin = new Padding(0,unit/2,0,unit/2);
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true,
                 Margin = new Padding(0,unit/2,0,0), FlowDirection = FlowDirection.RightToLeft, WrapContents = true };
-            buttons.Controls.AddRange(new Control[] { close, remove, refresh });
+            buttons.Controls.AddRange(new Control[] { close, remove, refresh, previous });
+            previous.Click+=delegate { SettingsTheme.OnUi(ReviewPrevious); };
             grid.Controls.Add(note,0,0);
             grid.Controls.Add(package,0,1);
             grid.Controls.Add(status,0,2);
@@ -76,6 +78,18 @@ namespace TrackpadForceClick
             SettingsTheme.ApplyDialog(this);
         }
 
+        private async void ReviewPrevious()
+        {
+            if(working) return;
+            working=true;
+            previous.Enabled=remove.Enabled=refresh.Enabled=close.Enabled=false;
+            var prior=await Task.Run(()=>LoginStartup.ReviewMigration());
+            if(IsDisposed || Disposing)return;
+            StartupMigrationWindow.Review(this,prior,null);
+            working=false;
+            Check(false);
+        }
+
         private void Check(bool apply)
         {
             if (working) return;
@@ -85,7 +99,7 @@ namespace TrackpadForceClick
         private async void UpdateList(bool apply)
         {
             working = true;
-            remove.Enabled = refresh.Enabled = close.Enabled = false;
+            previous.Enabled = remove.Enabled = refresh.Enabled = close.Enabled = false;
             status.Text = apply ? "正在移除并复查…" : "正在检查，尚未更改任何项目…";
             string error = null;
             if (apply)
@@ -120,7 +134,7 @@ namespace TrackpadForceClick
                 working = false;
                 if (!IsDisposed && !Disposing)
                 {
-                    refresh.Enabled = close.Enabled = true;
+                    previous.Enabled = refresh.Enabled = close.Enabled = true;
                     remove.Enabled = review != null && review.CanRemove;
                 }
             }

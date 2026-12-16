@@ -114,7 +114,7 @@ namespace TrackpadForceClick
                     else if (state.Value != null) plan.Skip("启动状态格式无法确认。");
                 }
                 else if (run.Value != null)
-                    plan.Skip("同名启动命令与本包不符，已保留该命令及启动状态。");
+                    plan.Skip("登录命令与当前包不符，已保留。可点“处理旧版启动项”核对。");
             }
             catch (Exception ex) { plan.Skip("无法读取登录启动项，" + ex.Message); }
             report.Protected = ElevatedLoginTask.InspectProtected(CurrentSid());

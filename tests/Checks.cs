@@ -474,9 +474,20 @@ namespace TrackpadForceClick
                     StartupCleanupChecks.CheckWindow(args.Length == 2 ? args[1] : null);
                     return 0;
                 }
+                if(args.Length>=1 && args[0]=="--migration-ui")
+                {
+                    StartupMigrationChecks.Layout(args.Length>1?args[1]:null);
+                    return 0;
+                }
+                if(args.Length==1 && args[0]=="--migration-inspect")
+                {
+                    StartupMigrationChecks.ReadOnly();
+                    return 0;
+                }
                 if (args.Length==1 && args[0]=="--update-tests")
                 {
                     PortableUpdateChecks.Run();
+                    StartupMigrationChecks.Run();
                     return 0;
                 }
                 if (args.Length==1 && args[0]=="--update-feed")
@@ -507,6 +518,7 @@ namespace TrackpadForceClick
                 checks += LoginStartupChecks.Run();
                 checks += StartupCleanupChecks.Run();
                 checks += PortableUpdateChecks.Run();
+                checks += StartupMigrationChecks.Run();
                 checks += ClickProfileChecks.Run();
                 checks += CustomClickChecks.Run();
                 checks += DriverChecks.Run();

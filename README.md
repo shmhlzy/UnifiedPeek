@@ -1,12 +1,12 @@
-# UnifiedPeek 0.5.2
+# UnifiedPeek 0.5.3
 
 在 Windows 上看文件，有时只想瞄一眼。选中文件按 **Ctrl + Alt + Space**，用妙控板在文件上再压深一点，或者把笔尖悬停在文件名上，都能打开同一个预览窗口。只用键盘也可以，没接妙控板或手写笔不影响其他入口。
 
 [下载 Windows x64 便携版](https://github.com/shmhlzy/UnifiedPeek/releases/latest/download/UnifiedPeek_Windows_Portable.zip) · [最新发行说明](https://github.com/shmhlzy/UnifiedPeek/releases/latest) · [检查更新](#update) · [清理启动项](#cleanup) · [Office 预览](#office)
 
-> 如果你准备移走或删除整个文件夹，先撤销用过的启动项和管理员授权，再从托盘退出。直接删除文件夹会留下 Windows 登记和管理员任务使用的受保护副本。
+> **准备升级？** 用左下角的「检查更新」可以保留设置。已经手动换了目录或覆盖了旧版，也可以从新版[迁移或移除旧启动登记](#migration)。打算彻底删除程序时，请先移除启动项与管理员授权，再从托盘退出。
 
-![常规设置与权限](https://raw.githubusercontent.com/shmhlzy/UnifiedPeek/v0.5.2/docs/settings.png)
+![常规设置与权限](https://raw.githubusercontent.com/shmhlzy/UnifiedPeek/v0.5.3/docs/settings.png)
 
 ## 第一次运行
 
@@ -34,7 +34,16 @@
 
 管理员模式下更新窗口会通过资源管理器以普通权限打开。请保持原文件夹可写，并在更新期间避免手动移动文件。若 GitHub 暂时无法连接，请稍后重试，或打开[最新发行页](https://github.com/shmhlzy/UnifiedPeek/releases/latest)手动下载。
 
-**从没有「检查更新」按钮的版本升级**，需要手动下载安装一次。只用了普通自启并且保持原路径时，先退出托盘再覆盖即可。开过管理员启动或准备换目录时，请先在原程序里移除启动项和授权，换到新版后再开启。旧版已删，或者开关打开后又恢复原状，可以按[手动清理步骤](#manual-cleanup)核对旧任务。
+<a id="migration"></a>
+## 手动换目录，旧版的启动项还在怎么办？
+
+先从托盘退出旧版。想带走原来的设置，复制旧目录里的 `config` 和需要保留的 `logs`，跳过 `config\startup.txt`。请勿用旧配置覆盖新目录里已经改好的设置。只用了普通自启且 EXE 路径不变时，原来的登录命令通常可以继续使用。
+
+1. 打开新版，在「常规设置与权限」→「启动与权限」里点 **处理旧版启动项…**。如果直接打开两个启动开关时遇到旧登记，程序也会先显示这份清单。
+2. 看清旧登记和当前包分别在哪里。选择 **迁移到当前包**，会按你勾选的两个选项重新登记。涉及管理员任务时，Windows 可能请你再次确认。偏好会保存到当前包，下次启动时使用新权限。
+3. 如果你只想撤销旧版的自启和管理员授权，点 **只移除旧登记**。已经属于当前包的登记会保留。点「取消」不会改动。旧程序已删，也可以直接从新版操作。
+
+按住 **Shift** 双击新版 `UnifiedPeek.exe` 也能找到「处理旧版启动项…」，无须先运行旧程序。这里处理的是当前账户下能确认归属的 UnifiedPeek 登录命令和管理员计划任务，包括已禁用的任务。程序会保留其他工具的登记、旧目录中的偏好和历史受保护副本，需要清理文件时请看[手动步骤](#manual-cleanup)。若再次启动保留的旧程序，旧程序可能根据它自己的偏好请求管理员权限。
 
 <a id="cleanup"></a>
 ## 换位置、升级或删除，怎样才不留启动项？
@@ -46,7 +55,7 @@
 3. 右键托盘图标，选「退出」。如果刚才提示副本被占用，先别移动文件夹。按住 **Shift** 双击同一个 `UnifiedPeek.exe`，直接进清理窗口，再移除一次。也可以在该目录运行 `.\UnifiedPeek.exe --cleanup`。
 4. 现在可以移动或删除便携包了。如果换成新版本，可以把要保留的 `config` 和 `logs` 复制过去，跳过 `config\startup.txt`。在新位置重新打开需要的启动选项。
 
-清理窗口只处理当前账户中指向本包的登录命令、与该命令配套的启动状态、本包的 `config\startup.txt`、对应的管理员任务和当前程序的受保护副本。程序会核对任务记录的便携路径和运行文件的内容。其他路径、其他版本和没有对应命令的旧状态值都留给你手动核对。预览设置、日志和妙控板驱动不会随之删除。
+清理窗口只处理当前账户中指向本包的登录命令、与该命令配套的启动状态、本包的 `config\startup.txt`、对应的管理员任务和当前程序的受保护副本。程序会核对任务记录的便携路径和运行文件的内容。其他版本的登记请单独点「处理旧版启动项…」。没有配套命令的状态值可按下文手动核对。预览设置、日志和妙控板驱动不会随之删除。
 
 ### 为什么 Program Files 里有副本？
 
@@ -63,7 +72,7 @@
 <a id="manual-cleanup"></a>
 ### 旧版本手动清理
 
-如果旧包已经移动、被覆盖或删掉，或者之前用过单独的键盘、妙控板、手写笔工具，可以按下面的顺序检查。**如果你只想去掉旧版本，请保留仍在使用的自启命令、授权任务和它们指向的副本。** 查不到的项目直接跳过。拿不准归属的先留着。
+对于已无法确认归属的记录、旧副本，或合并前的独立工具，可以按下面的顺序检查。**如果你只想去掉旧版本，请保留仍在使用的自启命令、授权任务和它们指向的副本。** 查不到的项目直接跳过。拿不准归属的先留着。
 
 | 你看到的情况 | 从哪里开始 |
 | --- | --- |
@@ -105,7 +114,7 @@
 
 非常早的版本还可能在 `%LOCALAPPDATA%\UnifiedPeek`、`%LOCALAPPDATA%\TrackpadForceClick` 或 `%LOCALAPPDATA%\TrackpadPeek` 留下 `settings.xml`。这些是旧偏好，跟自启无关。需要时先备份，用不到再删除。新版不会自动清除这些个人设置。
 
-**四、复查。** 重新打开任务管理器的「启动应用」和任务计划程序，核对旧命令、旧任务和不再使用的副本是否都已移除。新版清理窗口只检查当前便携包，不能用它判断历史残留是否清空。如果之前自己在 `shell:startup` 放过快捷方式，记得单独核对它的目标。
+**四、复查。** 重新打开任务管理器的「启动应用」和任务计划程序，核对旧命令、旧任务和不再使用的副本是否都已移除。「处理旧版启动项」不扫描历史副本，需要清理旧文件时请单独检查第三步。如果之前自己在 `shell:startup` 放过快捷方式，记得单独核对它的目标。
 
 ## Everything 和其他搜索程序
 
@@ -215,7 +224,7 @@
 
 基于 TrackpadForceClick 2.6.3、KeyboardPeek 0.3.0 和 SurfacePenPeek 1.0.0。共用预览及妙控板代码在 `src`，键盘和笔输入在 `src/Keyboard`、`src/Pen`。控制权处理见 `src/PreviewCoordinator.cs`。
 
-安装 Windows SDK 和 .NET Framework 4.8，在项目目录运行 PowerShell。默认输出到 `release/0.5.2`，打包脚本生成 `release/UnifiedPeek_Windows_Portable.zip`，另在 `release/packages/0.5.2` 保存同一份 ZIP，不打包便携目录的配置和日志。构建脚本使用系统 x64 C# 编译器，并校验 NuGet 下载的 CAD 依赖。打包使用已验证的 7-Zip 26.06 x64 组件、许可和对应源代码归档。
+安装 Windows SDK 和 .NET Framework 4.8，在项目目录运行 PowerShell。默认输出到 `release/0.5.3`，打包脚本生成 `release/UnifiedPeek_Windows_Portable.zip`，另在 `release/packages/0.5.3` 保存同一份 ZIP，不打包便携目录的配置和日志。构建脚本使用系统 x64 C# 编译器，并校验 NuGet 下载的 CAD 依赖。打包使用已验证的 7-Zip 26.06 x64 组件、许可和对应源代码归档。
 
 只编译和跑测试用第一条命令即可。要打出完整 ZIP，请先把本版本便携包中的 `tools\7-Zip` 原样放到仓库的同一位置，再运行第二条。脚本会核对工具、许可证和源码归档的哈希。后面的命令用于单独复测。
 
@@ -223,6 +232,7 @@
 .\build.ps1 -Tests
 .\package.ps1 -Tests
 .\obj\checks\UnifiedPeek.Checks.exe --update-tests
+.\obj\checks\UnifiedPeek.Checks.exe --migration-ui
 .\obj\checks\UnifiedPeek.Checks.exe --office-forms
 .\obj\checks\UnifiedPeek.Checks.exe --cleanup-ui
 .\obj\checks\UnifiedPeek.Checks.exe --portable

@@ -16,9 +16,9 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("UnifiedPeek")]
 [assembly: AssemblyProduct("UnifiedPeek")]
 [assembly: AssemblyDescription("键盘、妙控板与手写笔文件预览")]
-[assembly: AssemblyVersion("0.5.2.0")]
-[assembly: AssemblyFileVersion("0.5.2.0")]
-[assembly: AssemblyInformationalVersion("0.5.2")]
+[assembly: AssemblyVersion("0.5.3.0")]
+[assembly: AssemblyFileVersion("0.5.3.0")]
+[assembly: AssemblyInformationalVersion("0.5.3")]
 
 namespace TrackpadForceClick
 {
@@ -51,6 +51,7 @@ namespace TrackpadForceClick
                 Environment.ExitCode = 3;
                 return;
             }
+            if (LoginStartup.HandleMigration(args)) return;
             if (LoginStartup.RunHelperIfRequested(args, executable)) return;
             // Open the cleaner from the portable EXE, before any automatic elevation or tray initialization.
             if ((args.Length == 1 && args[0] == "--cleanup") ||
@@ -82,7 +83,10 @@ namespace TrackpadForceClick
             bool trayOnly = Array.IndexOf(args, "--tray") >= 0;
             if (TrayAlreadyRunning())
             {
-                if (args.Length == 0 || args[0] != UpdateRunner.FinishArg) RevealRunningTray(trayOnly);
+                if (!trayOnly && args.Length==0 && LoginStartup.ReviewMigration().Found)
+                    MessageBox.Show("有一份 UnifiedPeek 正在运行。请先从托盘退出，再打开当前版本处理旧登记。也可按住 Shift 双击新版程序，选择“处理旧版启动项”。",
+                        ProductName,MessageBoxButtons.OK,MessageBoxIcon.Information);
+                else if (args.Length == 0 || args[0] != UpdateRunner.FinishArg) RevealRunningTray(trayOnly);
                 return;
             }
             string startupStatus = null;
@@ -97,6 +101,15 @@ namespace TrackpadForceClick
             try
             {
                 bool preferAdministrator = !trayOnly && !LoginStartup.IsAdministrator && LoginStartup.ReadManualElevation();
+                if (preferAdministrator)
+                {
+                    var old = LoginStartup.ReviewMigration();
+                    if(old.Found || old.Blocked!=null)
+                    {
+                        preferAdministrator=false;
+                        startupStatus=old.Blocked ?? "检测到旧版启动登记，请在「常规设置与权限」中选择迁移或移除。";
+                    }
+                }
                 if (LoginStartup.UseManualElevation(trayOnly, LoginStartup.IsAdministrator, preferAdministrator))
                 {
                     LoginStartup.StartManual(executable);
@@ -426,6 +439,7 @@ namespace TrackpadForceClick
             saveTimer.Interval = 350; saveTimer.Tick += delegate { SaveNow(); };
             SystemEvents.PowerModeChanged += OnPowerChange;
             SystemEvents.SessionSwitch += OnSwitch;
+            VisibleChanged+=delegate { if(Visible && !exit) SettingsTheme.OnUi(DetectOldStartup); };
             ready = true;
             var hwnd = Handle;
             pickerForegroundHandler = delegate(IntPtr hook, uint kind, IntPtr window, int obj, int child, uint thread, uint time) {
@@ -509,7 +523,7 @@ namespace TrackpadForceClick
                 appliedStartup = LoginStartup.Read();
                 var saved = PortableData.LoadStartup(PortableData.Startup);
                 if (saved != null && saved.Logon && !appliedStartup.Logon)
-                    generalStatus.Text = "登录启动未指向当前便携包。请先按 README.md 核对旧登记，再重新开启登录启动。";
+                    generalStatus.Text = "登录启动未指向当前便携包，请检查旧版启动项。";
             }
             catch (Exception e) { appliedStartup = null; generalStatus.Text = status.Text = "无法读取启动设置：" + e.Message; }
             SyncStartupOptions();
@@ -527,6 +541,20 @@ namespace TrackpadForceClick
         {
             if (appliedStartup == null) return;
             var desired = new StartupOptions(startup.Checked, startAsAdministrator.Checked);
+            ++reviewGeneration;
+            priorStartup.Enabled = cleanupStartup.Enabled = startup.Enabled = startAsAdministrator.Enabled = false;
+            var previous = await Task.Run(()=>LoginStartup.ReviewMigration());
+            if (IsDisposed || Disposing || exit) return;
+            if(previous.Found)
+            {
+                var result=StartupMigrationWindow.Review(this,previous,desired);
+                ReadStartup();
+                if(result!=null) Report(result);
+                priorStartup.Enabled=cleanupStartup.Enabled=true;
+                SyncStartupOptions();
+                DetectOldStartup();
+                return;
+            }
             if ((!appliedStartup.Logon && desired.Logon) || (!appliedStartup.Administrator && desired.Administrator))
             {
                 string detail = desired.Administrator ?
@@ -535,11 +563,11 @@ namespace TrackpadForceClick
                 if (MessageBox.Show(this, detail + "\n\n直接移动、覆盖或删除便携包可能留下这些项目。请先使用“移除启动项与管理员授权”，再从托盘退出。\n\n继续启用吗？",
                     "启动与权限", MessageBoxButtons.YesNo, MessageBoxIcon.Information, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 {
+                    priorStartup.Enabled=cleanupStartup.Enabled=true;
                     SyncStartupOptions();
                     return;
                 }
             }
-            cleanupStartup.Enabled = startup.Enabled = startAsAdministrator.Enabled = false;
             try
             {
                 var change = LoginStartup.ApplyAsync(appliedStartup, desired, Application.ExecutablePath);
@@ -559,7 +587,7 @@ namespace TrackpadForceClick
                     "启动设置更新失败：" + e.Message);
             }
             catch (Exception e) { Report("启动设置更新失败：" + e.Message); }
-            finally { if (!IsDisposed && !Disposing) { cleanupStartup.Enabled = true; SyncStartupOptions(); } }
+            finally { if (!IsDisposed && !Disposing) { priorStartup.Enabled = cleanupStartup.Enabled = true; SyncStartupOptions(); DetectOldStartup(); } }
         }
         private void ShowSettings()
         {

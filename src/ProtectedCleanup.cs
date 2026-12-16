@@ -84,7 +84,7 @@ namespace TrackpadForceClick
                         // A second package can share our content hash. Its task must keep that copy.
                         if (string.Equals(Path.GetDirectoryName(exe), dir, StringComparison.OrdinalIgnoreCase))
                             canRemoveCopy = false;
-                        result.Skip("同名任务与当前路径或程序内容不符，已保留。详情见 README.md。");
+                        result.Skip("检测到其他版本的任务，请点“处理旧版启动项”。");
                         continue;
                     }
                     result.Add((kind == ElevatedTaskKind.Manual ? "手动管理员授权" : "管理员登录任务") +

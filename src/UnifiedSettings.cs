@@ -159,16 +159,21 @@ namespace TrackpadForceClick
             overview.Group(penSwitch);
             overview.Plain(previewSummary);
             overview.Section("启动与权限");
-            var moving = Note("登录自启会登记启动项。管理员启动还会创建计划任务和 Program Files 下的受保护副本。直接移动或删除会留下这些项目，请先移除本包的启动项与授权。");
+            var moving = Note("登录自启会登记启动项。管理员启动还会创建计划任务和 Program Files 下的受保护副本。删除前请先移除。换目录后可在新版迁移旧登记。");
             moving.Name = "PortableStartupNotice";
             moving.ForeColor = SettingsTheme.Warning;
             cleanupStartup.Click += delegate {
                 if (layoutOnly) return;
                 using (var dialog = new StartupCleanupWindow(Font, Screen.FromControl(this).WorkingArea, LoginStartup.Inspect))
                     dialog.ShowDialog(this);
-                if (!IsDisposed && !Disposing) ReadStartup();
+                if (!IsDisposed && !Disposing) { ReadStartup(); SettingsTheme.OnUi(DetectOldStartup); }
             };
-            overview.Group(startup,startAsAdministrator,permissionNote,moving,SettingsTheme.Actions(cleanupStartup));
+            priorStartup.Click+=delegate { SettingsTheme.OnUi(OpenOldStartup); };
+            transferNotice.Visible=false;
+            transferNotice.Name="StartupConflict";
+            transferNotice.ForeColor=SettingsTheme.Warning;
+            overview.Group(startup,startAsAdministrator,permissionNote,moving,transferNotice,
+                SettingsTheme.Actions(cleanupStartup,priorStartup));
             overview.Section("工具");
             var check = new SoftButton { Text="兼容性检查",Name="CheckCompatibilityAll", Primary=true };
             check.Click += delegate { ShowCompatibility(); };
@@ -183,7 +188,7 @@ namespace TrackpadForceClick
             generalStatus.Visible=!string.IsNullOrEmpty(generalStatus.Text);
             generalStatus.TextChanged+=delegate { generalStatus.Visible=!string.IsNullOrEmpty(generalStatus.Text); };
             overview.Plain(generalStatus);
-            about.Group(new DeviceLine(Symbol.Logo) { Text="UnifiedPeek", Description="Windows x64   ·   本地文件预览", State="0.5.2" });
+            about.Group(new DeviceLine(Symbol.Logo) { Text="UnifiedPeek", Description="Windows x64   ·   本地文件预览", State="0.5.3" });
             about.Section("使用预览");
             about.Group(Note("支持资源管理器、桌面、系统文件对话框和 Everything。其他兼容的搜索程序可在「常规设置与权限」中添加。"),
                 Note("键盘预览选中项，妙控板预览按下的位置，手写笔预览悬停位置。"),
