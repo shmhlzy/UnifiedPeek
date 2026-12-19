@@ -51,6 +51,14 @@ namespace TrackpadForceClick
             bool denied=false;
             try { StandardUpdateLauncher.Arguments("invalid --flag",0); } catch(ArgumentException) { denied=true; }
             Assert(denied,"invalid command");
+            var area = new System.Drawing.Rectangle(-1920, 40, 1920, 1040);
+            var size = new System.Drawing.Size(600,400);
+            Assert(UpdateWindowFocus.Center(new System.Drawing.Rectangle(-1600,150,1000,700),size,area) ==
+                new System.Drawing.Point(-1400,300),"center on the settings monitor");
+            Assert(UpdateWindowFocus.Center(new System.Drawing.Rectangle(-400,780,900,700),size,area) ==
+                new System.Drawing.Point(-600,680),"stay inside the working area");
+            Assert(UpdateWindowFocus.Center(new System.Drawing.Rectangle(-2200,-300,700,500),size,area) ==
+                area.Location,"respect negative origins and the taskbar");
             Assert(!UpdateRunner.Signaled(UpdateRunner.WindowSignal(session)),"no false window signal");
             using(var signal=new EventWaitHandle(false,EventResetMode.ManualReset,UpdateRunner.WindowSignal(session)))
             {

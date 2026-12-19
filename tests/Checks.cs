@@ -309,6 +309,8 @@ namespace TrackpadForceClick
                 try { Review054Checks.Run(); Review054Checks.Metafile();return 0; }
                 catch(Exception ex){ Console.Error.WriteLine(ex);return 1; }
             }
+            if (args.Length==1 && (args[0]=="--admin-update-focus" || args[0]=="--standard-update-focus"))
+                return UpdateHandoffChecks.VerifyFocus(args[0]=="--admin-update-focus");
             if (args.Length==1 && args[0]=="--admin-update-probe") return UpdateHandoffChecks.Verify(true);
             if (args.Length==1 && args[0]=="--standard-update-probe") return UpdateHandoffChecks.Verify(false);
             if (args.Length>0 && args[0]==UpdateRunner.WindowArg) return UpdateHandoffChecks.ObserveChild(args);

@@ -12,9 +12,17 @@ namespace TrackpadForceClick
     internal sealed partial class SettingsWindow
     {
         private System.Windows.Forms.Timer updateSignal;
+        private string openUpdateSession;
         private void CheckUpdates()
         {
-            if (layoutOnly || exit || !cleanupStartup.Enabled) return;
+            if (exit) return;
+            if (updateSignal != null)
+            {
+                if (openUpdateSession != null)
+                    UpdateWindowFocus.Show(this, openUpdateSession, false);
+                return;
+            }
+            if (layoutOnly || !cleanupStartup.Enabled) return;
             if(saveTimer.Enabled) SaveNow();
             string session=Guid.NewGuid().ToString("N");
             if (LoginStartup.IsAdministrator)
@@ -61,7 +69,13 @@ namespace TrackpadForceClick
                     }
                     if(UpdateRunner.Signaled(UpdateRunner.WindowSignal(session)))
                     {
-                        if(!visible) navigation.UpdateButton.Text="更新窗口已打开";
+                        if (!visible)
+                        {
+                            openUpdateSession = session;
+                            navigation.UpdateButton.Text = "显示更新窗口";
+                            navigation.UpdateButton.Enabled = true;
+                            UpdateWindowFocus.Show(this, session, true);
+                        }
                         visible=true;
                         closedTicks=0;
                     }
@@ -87,6 +101,7 @@ namespace TrackpadForceClick
             updateSignal.Stop();
             updateSignal.Dispose();
             updateSignal=null;
+            openUpdateSession=null;
             navigation.UpdateButton.Enabled=true;
             navigation.UpdateButton.Text="检查更新";
         }

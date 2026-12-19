@@ -87,12 +87,15 @@ namespace TrackpadForceClick
                 Application.SetCompatibleTextRenderingDefault(false);
                 using (var opened=new EventWaitHandle(false,EventResetMode.ManualReset,WindowSignal(session)))
                 using (var font=new System.Drawing.Font("Microsoft YaHei UI",10F))
-                using (var form=new UpdateWindow(font,Screen.PrimaryScreen.WorkingArea,session,parent))
+                using (var form=new UpdateWindow(font,UpdateWindowFocus.WorkArea(parent),session,parent))
                 {
                     form.StartPosition=FormStartPosition.CenterScreen;
                     form.ShowInTaskbar=true;
                     SettingsTheme.Apply(form,SettingsTheme.Resolve(Preferences.Read().Theme,SettingsTheme.SystemDark()),null);
-                    form.Shown+=delegate { opened.Set(); };
+                    form.Shown+=delegate {
+                        if (parent > 0) UpdateWindowFocus.Register(form, session, parent);
+                        opened.Set();
+                    };
                     Application.Run(form);
                 }
                 return true;
