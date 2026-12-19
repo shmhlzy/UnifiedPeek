@@ -58,9 +58,13 @@ namespace TrackpadForceClick
                         if (template && thumb != null && (rendered == null || LocalPreviewOffice.IsBlankPage(rendered, token)))
                             return MakeContent(title, text, notes, thumb, PowerPointPreviewState.Fallback, "PowerPoint · 模板内嵌预览");
                         if (rendered != null)
-                            return MakeContent(title, text, notes, rendered,
+                        {
+                            var content = MakeContent(title, text, notes, rendered,
                                 partial ? PowerPointPreviewState.Partial : PowerPointPreviewState.Rendered,
                                 package.Fonts.Summary(partial ? "PowerPoint · 部分首页元素或格式未显示" : layoutOnly ? "PowerPoint · 模板版式" : package.Fonts.HasWarnings ? "PowerPoint" : null));
+                            content.NeedsDesktopFont = package.Fonts.Embedded.NeedsDesktop;
+                            return content;
+                        }
                         return MakeContent(title, text, notes, thumb, PowerPointPreviewState.Fallback,
                             thumb != null ? "PowerPoint · 首页缩略图" : "PowerPoint · 首页文字");
                     }

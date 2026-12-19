@@ -63,6 +63,7 @@ namespace TrackpadForceClick
                         output = WithPage(fallback, page, document.Partial || layout.Partial
                             ? WordPreviewState.Partial : WordPreviewState.Paginated);
                     if (output != fallback) output.Summary = fonts.Summary(output.Summary);
+                    output.NeedsDesktopFont = fonts.Embedded.NeedsDesktop;
                 }
             }
             catch (OperationCanceledException) { throw; }

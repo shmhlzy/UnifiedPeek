@@ -221,7 +221,7 @@ namespace TrackpadForceClick
             using(var rule=new Pen(SettingsTheme.Line,Math.Max(1,dpi/110f)))
             {
                 g.DrawLine(rule,Width-1,0,Width-1,Height);
-                g.DrawLine(rule,D(15),links[5].Top-D(9),Width-D(15),links[5].Top-D(9));
+                if (links.Length>5) g.DrawLine(rule,D(15),links[5].Top-D(9),Width-D(15),links[5].Top-D(9));
             }
             SettingsTheme.Glyph(g,Symbol.Logo,D(18),D(22),D(43));
             using(var word=new Font("Segoe UI Semibold",D(17),FontStyle.Regular,GraphicsUnit.Pixel))

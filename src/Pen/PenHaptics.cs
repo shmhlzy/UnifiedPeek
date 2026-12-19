@@ -93,7 +93,6 @@ namespace SurfacePenPeek
             {
                 if (disposed) return false;
                 if (pointer != null && pointer.PointerId == pointerId) return true;
-                pointer=null;
                 current = generation;
             }
 

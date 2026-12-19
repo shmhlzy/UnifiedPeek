@@ -306,7 +306,9 @@ namespace TrackpadForceClick
 
         internal static string PeekPath()
         {
-            if (!SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty) return null;
+            // Discovery is also used to offer the desktop handoff. Launching remains
+            // restricted to a normal process, which independently locates Peek.
+            if (!SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty && !LoginStartup.IsAdministrator) return null;
             var folders = new[] { Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ProgramFiles };
             foreach (var folder in folders)
             {
@@ -352,6 +354,8 @@ namespace TrackpadForceClick
 
         private static string FindCustomPeekPath()
         {
+            int session;
+            using (var current=Process.GetCurrentProcess()) session=current.SessionId;
             Process[] processes = Process.GetProcessesByName("PowerToys");
             try
             {
@@ -359,7 +363,12 @@ namespace TrackpadForceClick
                 {
                     try
                     {
-                        string path = Path.Combine(Path.GetDirectoryName(p.MainModule.FileName), "WinUI3Apps", "PowerToys.Peek.UI.exe");
+                        if (p.SessionId!=session) continue;
+                        var module=p.MainModule;
+                        if (module==null || string.IsNullOrEmpty(module.FileName)) continue;
+                        string directory=Path.GetDirectoryName(module.FileName);
+                        if (string.IsNullOrEmpty(directory)) continue;
+                        string path = Path.Combine(directory, "WinUI3Apps", "PowerToys.Peek.UI.exe");
                         if (File.Exists(path)) return path;
                     }
                     catch (System.ComponentModel.Win32Exception) { }

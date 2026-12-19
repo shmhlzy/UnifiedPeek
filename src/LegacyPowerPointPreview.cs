@@ -280,7 +280,8 @@ namespace TrackpadForceClick
                 if (!shape.Bounds.IsEmpty)
                 {
                     Point first = matrix.Transform(shape.Bounds.TopLeft), last = matrix.Transform(shape.Bounds.BottomRight);
-                    if (Math.Abs(first.X) > 40000 || Math.Abs(first.Y) > 40000 || Math.Abs(last.X) > 40000 || Math.Abs(last.Y) > 40000) continue;
+                    if (!(Math.Abs(first.X) <= 40000 && Math.Abs(first.Y) <= 40000 &&
+                          Math.Abs(last.X) <= 40000 && Math.Abs(last.Y) <= 40000)) continue;
                     shape.Bounds = new Rect(first, last);
                 }
                 PaintShape(draw, shape);

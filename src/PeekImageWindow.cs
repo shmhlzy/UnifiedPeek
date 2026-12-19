@@ -23,7 +23,7 @@ namespace TrackpadForceClick
         private const int Transparent = 0x20;
         private const int NoActivate = 0x08000000;
         private const int Disabled = 0x08000000;
-        private const double MaxFrameMilliseconds = 1000.0 / 48;
+        private const double ResumeStepMilliseconds = 1000.0 / 48;
         private const int WindowDpiChanged = 0x02e0;
         private const int WindowDisplayChanged = 0x007e;
         private const int WindowSettingChanged = 0x001a;
@@ -54,7 +54,7 @@ namespace TrackpadForceClick
         private bool passiveHover;
         private readonly double dipX, dipY;
         private System.Windows.Forms.Timer closeDeadline;
-        private PixelRect from, to;
+        private Rect from, to, visualBounds;
         private BitmapSource motionImage, pendingImage;
         private LocalPreviewContent pendingContent;
         private TimeSpan? lastFrame;
@@ -549,8 +549,8 @@ namespace TrackpadForceClick
 
         private void AnimateTo(PixelRect target, int milliseconds)
         {
-            from = VisibleBounds;
-            to = target;
+            from = visualBounds;
+            to = new Rect(target.X,target.Y,target.Width,target.Height);
             startOpacity = card.Opacity;
             duration = SystemParameters.ClientAreaAnimation ? milliseconds : 0;
             animationComplete = false;
@@ -573,9 +573,7 @@ namespace TrackpadForceClick
             {
                 double delta = (frameTime - lastFrame.Value).TotalMilliseconds;
                 if (delta == 0) return;
-                // A blocked dispatcher or missed present must not move from
-                // the thumbnail straight to the final rectangle.
-                if (delta > 0) elapsedMilliseconds += Math.Min(delta, MaxFrameMilliseconds);
+                elapsedMilliseconds += FrameStep(delta);
             }
             lastFrame = frameTime;
             if (!HasRendered) FirstFrameTimestamp = Stopwatch.GetTimestamp();
@@ -600,10 +598,7 @@ namespace TrackpadForceClick
             double time = duration == 0 ? 1 : Math.Min(1, elapsedMilliseconds / duration);
             double progress = time * time * (3 - 2 * time);
             double opacity = closing ? startOpacity * Math.Min(1, (1 - time) * 3) : 1;
-            var bounds = PixelRect.FromLTRB(
-                Lerp(from.Left, to.Left, progress), Lerp(from.Top, to.Top, progress),
-                Lerp(from.Right, to.Right, progress), Lerp(from.Bottom, to.Bottom, progress));
-            UpdateVisual(bounds, opacity);
+            UpdateVisual(Interpolate(from,to,progress),opacity);
             if (time < 1) return;
             animationComplete = true;
             if (closing) Dismiss();
@@ -614,16 +609,35 @@ namespace TrackpadForceClick
             }
         }
 
-        private static int Lerp(int start, int end, double progress)
+        // Count real frame time at 15/24/30/60 Hz. Protect the first resumed frame
+        // after a long pause without throttling every frame on slower displays.
+        internal static double FrameStep(double delta)
         {
-            return (int)Math.Round(start + (end - start) * progress);
+            if (!(delta>0))return 0;
+            return delta>80 ? ResumeStepMilliseconds : delta;
+        }
+
+        internal static Rect Interpolate(Rect start,Rect end,double progress)
+        {
+            if(progress<=0)return start;
+            if(progress>=1)return end;
+            return new Rect(start.X+(end.X-start.X)*progress,start.Y+(end.Y-start.Y)*progress,
+                start.Width+(end.Width-start.Width)*progress,start.Height+(end.Height-start.Height)*progress);
         }
 
         private void UpdateVisual(PixelRect bounds, double opacity)
         {
-            VisibleBounds = bounds;
-            scale.ScaleX = (double)bounds.Width / destination.Width;
-            scale.ScaleY = (double)bounds.Height / destination.Height;
+            UpdateVisual(new Rect(bounds.X,bounds.Y,bounds.Width,bounds.Height),opacity);
+        }
+
+        private void UpdateVisual(Rect bounds, double opacity)
+        {
+            visualBounds=bounds;
+            // Native hit testing uses pixels; WPF keeps its fractional transform even on reversal.
+            VisibleBounds = PixelRect.FromLTRB((int)Math.Round(bounds.Left),(int)Math.Round(bounds.Top),
+                (int)Math.Round(bounds.Right),(int)Math.Round(bounds.Bottom));
+            scale.ScaleX = bounds.Width / destination.Width;
+            scale.ScaleY = bounds.Height / destination.Height;
             translation.X = (bounds.X - surfaceBounds.X) * dipX;
             translation.Y = (bounds.Y - surfaceBounds.Y) * dipY;
             card.Opacity = opacity;

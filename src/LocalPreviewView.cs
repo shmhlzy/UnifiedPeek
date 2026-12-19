@@ -142,6 +142,7 @@ namespace TrackpadForceClick
                 DisplayFooter(message);
                 return;
             }
+            previewSlide = null;
             ResetWordPage();
             body.Child = Message(message);
             DisplayFooter(null);
@@ -346,8 +347,8 @@ namespace TrackpadForceClick
                 case LocalPreviewIssue.DwgRenderRestricted:
                 case LocalPreviewIssue.DwgRuntimeMissing:
                     label = issue == LocalPreviewIssue.DwgTooLarge ? "图纸超过 128 MiB" :
-                        issue == LocalPreviewIssue.DwgRenderRestricted ? "管理员权限下停用 DWG 高清重绘" :
-                        issue == LocalPreviewIssue.DwgRuntimeMissing ? "CAD 组件缺失" :
+                        issue == LocalPreviewIssue.DwgRenderRestricted ? "普通权限无法读取图纸" :
+                        issue == LocalPreviewIssue.DwgRuntimeMissing ? "CAD 组件缺失或校验失败" :
                         issue == LocalPreviewIssue.DwgRenderTimeout ? "DWG 高清预览超时" : "无法生成 DWG 高清预览";
                     background = Color.FromRgb(231, 238, 248);
                     foreground = Color.FromRgb(39, 64, 105);

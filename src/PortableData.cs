@@ -36,7 +36,7 @@ namespace TrackpadForceClick
         {
             SettingsFile.VerifyPath(path, true);
             if (!File.Exists(path)) return null;
-            var lines = SettingsFile.ReadLines(path, 256);
+            var lines = SettingsFile.ReadLines(path, 256, true);
             if (lines.Length != 2 || (lines[0] != "Logon=1" && lines[0] != "Logon=0") ||
                 (lines[1] != "Administrator=1" && lines[1] != "Administrator=0")) return null;
             return new StartupOptions(lines[0] == "Logon=1", lines[1] == "Administrator=1");

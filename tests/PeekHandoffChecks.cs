@@ -33,7 +33,7 @@ namespace TrackpadForceClick
                 var target=new PreviewTarget { ResolvedItem=item,KeyboardSelection=mode==PreviewInput.Keyboard };
                 if(mode==PreviewInput.Pen)target.HoverPosition=()=>Point.Empty;
                 Func<bool> ready=()=>PeekFallback.Ready(target,file,"peek.exe",good,LocalPreviewIssue.None,false);
-                verify(ready()==SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty,"privilege gate");
+                verify(ready(),"the desktop bridge supports elevated preview sessions");
                 verify(!PeekFallback.CanAuto(true,false,LocalPreviewKind.Details,file),"never replace an available details card");
                 verify(PeekFallback.CanAuto(true,true,LocalPreviewKind.Details,file),"failed local window");
                 verify(!PeekFallback.CanAuto(true,true,LocalPreviewKind.Pdf,file),"cannot skip unverified PDF parser");

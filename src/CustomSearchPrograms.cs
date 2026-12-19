@@ -50,9 +50,11 @@ namespace TrackpadForceClick
             SettingsFile.VerifyPath(file);
             try
             {
-                using (var stream = File.OpenRead(file))
+                // Preserve the missing-file default without treating access failures as an empty list.
+                File.GetAttributes(file);
+                using (var stream = SettingsFile.ReadBounded(file,32768))
                 {
-                    if (stream.Length > 32768) throw new FormatException("程序名单文件过大。");
+                    if (stream == null) throw new FormatException("程序名单文件过大。");
                     using (var reader = new StreamReader(stream, new UTF8Encoding(false,true)))
                         return Parse(reader.ReadToEnd());
                 }

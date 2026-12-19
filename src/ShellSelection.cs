@@ -133,12 +133,11 @@ namespace TrackpadForceClick
             var root = AutomationElement.FromHandle(view);
             if (root == null) { issue = SelectionIssue.ProviderPending; return null; }
             var request = HitProperties();
-            AutomationElementCollection rows;
-            using (request.Activate())
-                rows = root.FindAll(TreeScope.Descendants, new AndCondition(
-                    new PropertyCondition(AutomationElement.IsOffscreenProperty, false),
-                    new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
-                        new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem))));
+            var rows = BoundedAutomation.Matches(root, new AndCondition(
+                new PropertyCondition(AutomationElement.IsOffscreenProperty, false),
+                new OrCondition(new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem))),request,512);
+            if (rows == null) { issue=SelectionIssue.ProviderPending; return null; }
             var point = new System.Windows.Point(target.Point.X, target.Point.Y);
             AutomationElement match = null;
             foreach (AutomationElement row in rows)
@@ -1092,7 +1091,21 @@ namespace TrackpadForceClick
         // Explorer fallback. The receiving process independently verifies its account and privilege.
         internal static void OpenUpdateWindow(string session,int owner)
         {
-            if (!UpdatePackage.ValidId(session)) throw new ArgumentException("更新会话无效。");
+            OpenDesktopHelper(StandardUpdateLauncher.Arguments(session,owner),1);
+        }
+
+        internal static void OpenDesktopPreview(string session)
+        {
+            OpenDesktopHelper(DesktopPreviewWorker.Arguments(session), 0);
+        }
+
+        internal static void OpenMetafileWorker(string session)
+        {
+            OpenDesktopHelper(MetafilePreviewWorker.Arguments(session),0);
+        }
+
+        private static void OpenDesktopHelper(string args,int show)
+        {
             var windows=(IShellWindows)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("9BA05972-F6A8-11CF-A442-00A0C90A8F39")));
             object location=0,root=null,desktop=null,folder=null,application=null;
             IShellBrowser browser=null;
@@ -1112,8 +1125,7 @@ namespace TrackpadForceClick
                 hr=view.GetItemObject(0,ref shellFolderView,out folder);
                 if(hr!=0 || folder==null) throw new COMException("无法取得资源管理器的桌面对象。",hr);
                 application=((dynamic)folder).Application;
-                string args=StandardUpdateLauncher.Arguments(session,owner);
-                ((dynamic)application).ShellExecute(PortableData.Executable,args,PortableData.Root,"open",1);
+                ((dynamic)application).ShellExecute(PortableData.Executable,args,Environment.SystemDirectory,"open",show);
             }
             finally
             {

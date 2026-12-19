@@ -2,7 +2,7 @@ param([switch]$CompileChecks, [switch]$Tests, [string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $framework = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
 $compiler = Join-Path $framework 'csc.exe'
-$outDir = if ($OutputDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory) } else { Join-Path $PSScriptRoot 'release\0.5.4' }
+$outDir = if ($OutputDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory) } else { Join-Path $PSScriptRoot 'release\0.5.5' }
 $objDir = Join-Path $PSScriptRoot 'obj'
 
 $null = New-Item -ItemType Directory -Force -Path $outDir,$objDir

@@ -79,7 +79,8 @@ namespace SurfacePenPeek
         private bool rawPacketsSeen, hoverSeen, backgroundHoverSeen;
         // Current availability and the compatibility check have different lifetimes.
         // The latter deliberately remembers a successful observation after a lift.
-        internal bool ReceivedCoordinates { get; private set; }
+        private readonly HashSet<IntPtr> coordinateDevices = new HashSet<IntPtr>();
+        internal bool ReceivedCoordinates { get { return coordinateDevices.Count!=0; } }
         internal void Rescan()
         {
             if (!disposed && registered && active==IntPtr.Zero) ReportDeviceAvailability();
@@ -137,7 +138,7 @@ namespace SurfacePenPeek
                         break;
                     case InputDeviceChange:
                         if (active == message.LParam) EndRange();
-                        if (message.WParam.ToInt32()==2) ReceivedCoordinates=false;
+                        if (message.WParam.ToInt32()==2) coordinateDevices.Remove(message.LParam);
                         devices.Remove(message.LParam);
                         RefreshDeviceAvailability();
                         break;
@@ -249,7 +250,7 @@ namespace SurfacePenPeek
             }
             if (active != IntPtr.Zero && active != handle) EndRange();
 
-            if (sample.HasPosition) ReceivedCoordinates=true;
+            if (sample.HasPosition) coordinateDevices.Add(handle);
             digitizer.SeenInRange = true;
             lastReport = Environment.TickCount;
             if (!digitizer.SeenRangeExit && !watchdog.Enabled) watchdog.Start();
@@ -286,7 +287,7 @@ namespace SurfacePenPeek
             last = default(PenSample);
             watchdog.Stop();
             devices.Clear();
-            ReceivedCoordinates=false;
+            coordinateDevices.Clear();
             compatibilityDiagnostic = string.Empty;
             if (reset != null) reset(keepRetained);
             else if (wasInRange) receive(last);

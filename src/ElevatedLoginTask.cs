@@ -441,6 +441,21 @@ namespace TrackpadForceClick
             "08CBD7278B66F1E68425A82D4B97181A4130D93E3DD91831407ABA7212CCDACF",
         };
 
+        internal static string InvalidCadLibrary(string directory, SurfacePenPeek.PinnedPath pin)
+        {
+            for (int i=0;i<CadFiles.Length;i++)
+            {
+                try
+                {
+                    var file=pin.PinFile(Path.Combine(directory,CadFiles[i]));
+                    if (UpdatePackage.Hash(file)!=CadHashes[i]) return CadFiles[i];
+                }
+                catch(IOException) { return CadFiles[i]; }
+                catch(UnauthorizedAccessException) { return CadFiles[i]; }
+            }
+            return null;
+        }
+
         internal static List<string> RuntimeFiles(string sourceExe)
         {
             var files = new List<string> { Path.GetFullPath(sourceExe) };

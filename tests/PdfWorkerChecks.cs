@@ -48,16 +48,21 @@ namespace KeyboardPeek
                 "--trackpad-pdf-raster " + index + " 128 128 " + Preview.QuoteItemPath(file), 10000);
         }
 
-        internal static byte[] ReadWorkerOutput(string executable, string arguments, int timeout)
+        internal static byte[] ReadWorkerOutput(string executable, string arguments, int timeout, byte[] request = null)
         {
             var start = new ProcessStartInfo(Path.GetFullPath(executable), arguments)
-                { UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true };
+                { UseShellExecute = false, RedirectStandardInput = request != null, RedirectStandardOutput = true, CreateNoWindow = true };
             using (var process = Process.Start(start))
             using (var buffer = new MemoryStream())
             {
                 var copy = process.StandardOutput.BaseStream.CopyToAsync(buffer);
                 try
                 {
+                    if (request != null)
+                    {
+                        using (var input = process.StandardInput.BaseStream)
+                            input.Write(request, 0, request.Length);
+                    }
                     Check(process.WaitForExit(timeout) && copy.Wait(1000) && process.ExitCode == 0,
                         "the packaged worker exits promptly with its output");
                     return buffer.ToArray();

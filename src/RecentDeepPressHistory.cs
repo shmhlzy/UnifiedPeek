@@ -15,7 +15,8 @@ namespace TrackpadForceClick
 
         private readonly string logPath;
         private readonly Action<string> report;
-        private bool dirty;
+        private bool dirty, retryPending;
+        private int retryAt;
 
         internal RecentDeepPressHistory(bool enabled, string logPath = null, Action<string> report = null)
         {
@@ -39,18 +40,26 @@ namespace TrackpadForceClick
         }
 
         // Called from the refresh timer, outside the input callback, and at exit.
-        internal void Flush()
+        internal void Flush(bool force = false)
         {
             if (!dirty || logPath == null) return;
-            dirty = false;
+            if (!force && retryPending && unchecked(Environment.TickCount-retryAt)<0) return;
             try
             {
                 SettingsFile.VerifyPath(logPath);
                 if (enabled) SettingsFile.WriteLines(logPath, entries);
                 else SettingsFile.Delete(logPath);
+                dirty = retryPending = false;
             }
-            catch (IOException ex) { LogError(ex); }
-            catch (UnauthorizedAccessException ex) { LogError(ex); }
+            catch (IOException ex) { Retry(ex); }
+            catch (UnauthorizedAccessException ex) { Retry(ex); }
+        }
+
+        private void Retry(Exception error)
+        {
+            if (!retryPending) LogError(error);
+            retryPending = true;
+            retryAt = unchecked(Environment.TickCount+2000);
         }
 
         private void LogError(Exception error)
@@ -68,7 +77,7 @@ namespace TrackpadForceClick
                 entries.Clear();
                 CancelPending();
                 dirty = true;
-                Flush();
+                Flush(true);
             }
         }
 
@@ -98,8 +107,10 @@ namespace TrackpadForceClick
                 uint duration = unchecked((uint)(tick - deepTick));
                 if (entries.Count == Capacity) entries.Dequeue();
                 dirty = true;
-                entries.Enqueue(string.Format("{0:yyyy-MM-dd HH:mm:ss}  {1}，压力峰值 {2}。按下后 {3} ms 识别深按。{4}（重按后 {5} ms）。{6}",
-                    recognizedAt, location, peak, toDeep, endReason, duration, summary));
+                string entry = string.Format("{0:yyyy-MM-dd HH:mm:ss}  {1}，压力峰值 {2}。按下后 {3} ms 识别深按。{4}（重按后 {5} ms）。{6}",
+                    recognizedAt, location, peak, toDeep, endReason, duration, summary);
+                entry=entry.Replace('\r',' ').Replace('\n',' ');
+                entries.Enqueue(entry.Length<=2048 ? entry : entry.Substring(0,2047)+"…");
             }
             CancelPending();
         }

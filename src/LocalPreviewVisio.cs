@@ -238,7 +238,7 @@ namespace TrackpadForceClick
                     return new LocalPreviewContent {
                         Kind = LocalPreviewKind.Visio, Title = Path.GetFileName(path), PageCount = 1, PageTitle = name,
                         Text = string.IsNullOrWhiteSpace(description) ? name : name + Environment.NewLine + description,
-                        Summary = "Visio · 空白模板"
+                        Summary = vectorUnavailable ? "Visio · 无法绘制内嵌图，已保留模板信息" : "Visio · 空白模板"
                     };
                 }
 
@@ -342,11 +342,15 @@ namespace TrackpadForceClick
                 return null;
             }
 
+            private bool vectorUnavailable;
+
             internal BitmapSource ReadThumbnail()
             {
                 string part = Target(string.Empty, null, "http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail");
+                // Prefer the declared vector cover over an incidental small bitmap.
                 if (part != null && Path.GetExtension(part).Equals(".emf", StringComparison.OrdinalIgnoreCase))
                 {
+                    vectorUnavailable = true;
                     var entry = LocalPreviewOffice.Part(archive, part);
                     if (entry != null && entry.Length > 0 && entry.Length <= ImageLimit)
                     {
@@ -354,7 +358,7 @@ namespace TrackpadForceClick
                         {
                             using (var data = imageParts.ReadBytes(entry, ImageLimit, token))
                             {
-                                var result = VisioTemplatePreview.ReadEmf(data.ToArray(), new Size(1280, 1280));
+                                var result = VisioTemplatePreview.ReadEmf(data.ToArray(), new Size(1280, 1280),token);
                                 if (result != null) return result;
                             }
                         }
@@ -362,7 +366,8 @@ namespace TrackpadForceClick
                         catch (InvalidDataException) { }
                     }
                 }
-                return ReadBitmap(part) ?? ReadBitmap("docProps/thumbnail.png") ?? ReadBitmap("docProps/thumbnail.jpeg");
+                return ReadBitmap(part) ?? ReadBitmap("docProps/thumbnail.png") ??
+                    ReadBitmap("docProps/thumbnail.jpeg") ?? ReadBitmap("docProps/thumbnail.jpg");
             }
 
             private BitmapSource ReadBitmap(string part)
@@ -381,6 +386,7 @@ namespace TrackpadForceClick
                 {
                     using (var bytes = imageParts.ReadBytes(entry, ImageLimit, token))
                     {
+                        if (!PreviewRaster.Embedded(bytes)) return null;
                         var decoder = BitmapDecoder.Create(bytes, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
                         if (decoder.Frames.Count == 0) return null;
                         BitmapFrame frame = decoder.Frames[0];

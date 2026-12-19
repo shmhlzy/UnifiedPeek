@@ -36,7 +36,7 @@ namespace TrackpadForceClick
         private readonly ResultRow seven = new ResultRow("SevenZip","7-Zip");
         private readonly ResultRow peek = new ResultRow("Peek","PowerToys Peek");
         private readonly ResultRow[] rows;
-        private readonly Label peekNote = SettingsTheme.Note("普通权限下，三种输入都可从资源管理器或桌面的保留预览切换到 Peek。文件受限或读取出错时不会提供入口。");
+        private readonly Label peekNote = SettingsTheme.Note("三种输入都可从资源管理器或桌面的保留预览切换到 Peek。管理员模式通过普通权限助手打开，文件受限或读取出错时不提供入口。");
         private int dpi;
         private Font body;
         [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);

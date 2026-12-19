@@ -30,6 +30,7 @@ namespace SurfacePenPeek
         private bool requested, occupied, example, bluetoothPen;
         private System.Threading.Tasks.Task<bool> scanning;
         private int nextScan;
+        private bool discardScan;
 
         private readonly Button check = new SoftButton { Text = "兼容性检查…", AutoSize = true };
         private readonly CheckBox feedback = new PreferenceSwitch {Name="PenFeedback"};
@@ -85,7 +86,7 @@ namespace SurfacePenPeek
                 if (input != null) { input.Dispose(); input = null; }
                 haptics.Enabled = false;
                 haptics.ForgetPointer();
-                bluetoothPen=false; scanning=null;
+                bluetoothPen=false; discardScan=true;
                 inputStatus.Text = "笔输入已关闭，可在「常规设置与权限」中启用";
             }
             rescan.Enabled = Listening;
@@ -483,17 +484,19 @@ namespace SurfacePenPeek
 
             // Inspect connected endpoints only when this page is visible.
             // Pending Windows pen reports do not imply a pen is paired or awake.
-            if (!editable) { bluetoothPen=false; scanning=null; haptics.ForgetPointer(); }
+            if (!editable) { bluetoothPen=false; discardScan=true; haptics.ForgetPointer(); }
             if (Visible && editable && !example && haptics.IsAvailable)
             {
                 if (scanning!=null && scanning.IsCompleted)
                 {
-                    bluetoothPen=scanning.Status==System.Threading.Tasks.TaskStatus.RanToCompletion && scanning.Result;
+                    bluetoothPen=!discardScan && scanning.Status==System.Threading.Tasks.TaskStatus.RanToCompletion && scanning.Result;
                     scanning=null;
+                    if(discardScan)nextScan=Environment.TickCount;
                 }
                 if(scanning==null && unchecked(Environment.TickCount-nextScan)>=0)
                 {
                     nextScan=unchecked(Environment.TickCount+6000);
+                    discardScan=false;
                     scanning=System.Threading.Tasks.Task.Run(delegate {
                         try { return PenHaptics.PenConnection.Present(); } catch(Exception e) { Debug.WriteLine(e); return false; }
                     });

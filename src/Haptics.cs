@@ -5,6 +5,7 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
 
 namespace TrackpadForceClick
@@ -357,16 +358,15 @@ namespace TrackpadForceClick
                     pipe.Connect(120);
                     if (!stillCurrent()) return 995;
                     byte[] command = { 2, (byte)value, (byte)(value >> 8), (byte)(value >> 16) };
-                    IAsyncResult write = pipe.BeginWrite(command, 0, command.Length, null, null);
-                    if (!WaitIo(write, 300)) return 1460;
-                    pipe.EndWrite(write);
+                    var write = pipe.WriteAsync(command,0,command.Length);
+                    if (!WaitIo(write,300)) return 1460;
                     byte[] reply = new byte[2];
                     int offset = 0;
                     while (offset < reply.Length)
                     {
-                        IAsyncResult read = pipe.BeginRead(reply, offset, reply.Length - offset, null, null);
-                        if (!WaitIo(read, 1500)) return 1460;
-                        int n = pipe.EndRead(read);
+                        var read = pipe.ReadAsync(reply,offset,reply.Length-offset);
+                        if (!WaitIo(read,1500)) return 1460;
+                        int n = read.GetAwaiter().GetResult();
                         if (n == 0) return 109;
                         offset += n;
                     }
@@ -378,11 +378,18 @@ namespace TrackpadForceClick
             catch (IOException ex) { return ex.HResult & 0xffff; }
         }
 
-        internal static bool WaitIo(IAsyncResult result, int timeoutMs)
+        internal static bool WaitIo(Task operation, int timeoutMs)
         {
-            if (result.IsCompleted) return true;
-            // The async operation owns this wait handle until EndRead/EndWrite.
-            return result.AsyncWaitHandle.WaitOne(timeoutMs);
+            // Task-based pipe I/O completes its EndRead/EndWrite even when the
+            // caller times out and disposes the pipe. Observe late failures.
+            try
+            {
+                if (operation.Wait(timeoutMs)) return true;
+            }
+            catch (AggregateException) { operation.GetAwaiter().GetResult(); }
+            operation.ContinueWith(t => t.Exception.Handle(error => true),CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,TaskScheduler.Default);
+            return false;
         }
 
         public void Dispose()

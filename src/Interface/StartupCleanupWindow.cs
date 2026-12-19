@@ -29,7 +29,7 @@ namespace TrackpadForceClick
             Text = "移除当前便携包的启动项与管理员授权";
             StartPosition = FormStartPosition.CenterParent;
             ShowInTaskbar = false;
-            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            Icon = SurfacePenPeek.AppIcon.Window;
             AutoScaleMode = AutoScaleMode.None;
             Font = font;
             MinimizeBox = MaximizeBox = false;
@@ -83,10 +83,32 @@ namespace TrackpadForceClick
             if(working) return;
             working=true;
             previous.Enabled=remove.Enabled=refresh.Enabled=close.Enabled=false;
-            var prior=await Task.Run(()=>LoginStartup.ReviewMigration());
-            if(IsDisposed || Disposing)return;
-            StartupMigrationWindow.Review(this,prior,null);
-            working=false;
+            try
+            {
+                var prior=await Task.Run(()=>LoginStartup.ReviewMigration());
+                if(IsDisposed || Disposing)return;
+                StartupMigrationWindow.Review(this,prior,null);
+            }
+            catch(Exception ex)
+            {
+                if (!IsDisposed && !Disposing)
+                {
+                    review=null;
+                    status.Text="检查旧版启动项失败，请重新检查。";
+                    status.ForeColor=SettingsTheme.Warning;
+                    inventory.Text=ex.Message;
+                }
+                return;
+            }
+            finally
+            {
+                working=false;
+                if (!IsDisposed && !Disposing)
+                {
+                    previous.Enabled=refresh.Enabled=close.Enabled=true;
+                    remove.Enabled=review!=null && review.CanRemove;
+                }
+            }
             Check(false);
         }
 

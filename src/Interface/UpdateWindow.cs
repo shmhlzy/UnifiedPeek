@@ -111,7 +111,7 @@ namespace TrackpadForceClick
         {
             this.session=session; this.ownerProcess=ownerProcess;
             Font=font; Text="检查更新"; BackColor=SettingsTheme.Canvas; ForeColor=SettingsTheme.Ink;
-            Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            Icon=SurfacePenPeek.AppIcon.Window;
             StartPosition=FormStartPosition.CenterParent;ShowInTaskbar=false;MinimizeBox=false;MaximizeBox=false;
             AutoScaleMode=AutoScaleMode.None;
             int unit=Font.Height;
@@ -135,10 +135,14 @@ namespace TrackpadForceClick
             grid.Controls.Add(details,0,3);grid.Controls.Add(actions,0,4);Controls.Add(grid);
             Shown+=delegate { SettingsTheme.OnUi(Check); };
             FormClosing+=delegate(object sender,FormClosingEventArgs e) {
-                if(stop!=null && e.CloseReason==CloseReason.UserClosing) { e.Cancel=true; stop.Cancel(); }
+                if(stop!=null && e.CloseReason==CloseReason.UserClosing)
+                {
+                    e.Cancel=true;
+                    if(cancel.Enabled) stop.Cancel();
+                }
             };
             CancelButton=cancel;
-            cancel.Click+=delegate { if(stop!=null)stop.Cancel();else Close(); };
+            cancel.Click+=delegate { if(stop==null)Close();else if(cancel.Enabled)stop.Cancel(); };
             install.Click+=delegate { SettingsTheme.OnUi(latest!=null ? (Action)Download : Check); };
             link.Click+=delegate {
                 try { using(Process.Start(new ProcessStartInfo(ReleaseFeed.Latest){UseShellExecute=true})) { } }
@@ -206,7 +210,7 @@ namespace TrackpadForceClick
                 info.Text="正在下载 "+latest.Version+"…";
                 progress.Style=ProgressBarStyle.Continuous; progress.Value=0;
                 var p=new Progress<int>(v=>{ if(!IsDisposed && stop!=null) progress.Value=v; });
-                var candidate=new UpdatePackage(PortableData.Root,session);
+                var candidate=UpdatePackage.ForDownload(PortableData.Root,session);
                 candidate.Create();
                 package=candidate;
                 int prior=-1;
@@ -227,6 +231,7 @@ namespace TrackpadForceClick
                 {
                     stop.Cancel();token.ThrowIfCancellationRequested();
                 }
+                token.ThrowIfCancellationRequested();
                 cancel.Enabled=false;
                 info.Text="正在准备安装…";
                 await Task.Run(()=>UpdateRunner.Launch(package,ownerProcess,latest,renewal));

@@ -50,7 +50,7 @@ namespace TrackpadForceClick
             if(args[0]==ApplyArg)
             {
                 Environment.ExitCode=3;
-                if(LoginStartup.IsAdministrator || args.Length!=8 || !UpdatePackage.ValidId(args[1]) ||
+                if(LoginStartup.IsAdministrator || args.Length!=9 || !UpdatePackage.ValidId(args[1]) || !UpdatePackage.ValidId(args[8]) ||
                     !UpdatePackage.IsHash(args[4]) || (args[6]!="-" && !UpdatePackage.IsHash(args[6])) ||
                     args[7]!=LoginStartup.CurrentSid())return true;
                 int host,owner;
@@ -59,7 +59,7 @@ namespace TrackpadForceClick
                     !Version.TryParse(args[5],out target) || target.Build<0 || target.Revision!=-1)return true;
                 var dir=new DirectoryInfo(PortableData.Root);
                 if(dir.Parent==null || dir.Name!=UpdatePackage.Prefix+args[1])return true;
-                Install(new UpdatePackage(dir.Parent.FullName,args[1]),host,owner,args[4],target,args[6]);
+                Install(new UpdatePackage(dir.Parent.FullName,args[1],args[8]),host,owner,args[4],target,args[6]);
                 return true;
             }
             if(args[0]==WindowArg)
@@ -135,9 +135,9 @@ namespace TrackpadForceClick
             SettingsFile.VerifyPath(package.Launcher,true);
             using (ElevationGuard.PinCurrent(PortableData.Executable))
                 File.Copy(PortableData.Executable,package.Launcher,false);
-            string command=string.Join(" ",ApplyArg,package.Id,Pid,owner,release.Full.Hash,release.Version,renewal,LoginStartup.CurrentSid());
+            string command=string.Join(" ",ApplyArg,package.Id,Pid,owner,release.Full.Hash,release.Version,renewal,LoginStartup.CurrentSid(),package.SignalId);
             using(var pinned=ElevationGuard.PinWorkerCopy(package.Launcher))
-            using(var ready=new EventWaitHandle(false,EventResetMode.ManualReset,Signal(package.Id)))
+            using(var ready=new EventWaitHandle(false,EventResetMode.ManualReset,Signal(package.SignalId)))
             using(var process=Process.Start(new ProcessStartInfo(package.Launcher,command) {
                 UseShellExecute=false,WorkingDirectory=package.Stage,CreateNoWindow=true }))
             {
@@ -171,7 +171,7 @@ namespace TrackpadForceClick
             bool ready=false, stopped=false, installed=false;
             try
             {
-                using(var signal=EventWaitHandle.OpenExisting(Signal(package.Id)))
+                using(var signal=EventWaitHandle.OpenExisting(Signal(package.SignalId)))
                 {
                     SettingsFile.VerifyPath(executable,true);
                     if (!string.Equals(package.Launcher,PortableData.Executable,StringComparison.OrdinalIgnoreCase) ||

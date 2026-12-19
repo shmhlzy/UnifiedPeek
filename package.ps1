@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $release = Join-Path $PSScriptRoot 'release'
-$folder = Join-Path $release '0.5.4'
+$folder = Join-Path $release '0.5.5'
 $archiveTools = Join-Path $PSScriptRoot 'tools\7-Zip'
 $digests = @{}
 foreach ($line in (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'assets\7zip-26.06.sha256'))) {

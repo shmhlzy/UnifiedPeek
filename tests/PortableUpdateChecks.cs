@@ -104,7 +104,7 @@ namespace TrackpadForceClick
         internal static int Interrupt(string id, string stageId, string stop)
         {
             if (!UpdatePackage.ValidId(id) || !UpdatePackage.ValidId(stageId) ||
-                (stop != "README.md" && stop != "UnifiedPeek.exe")) return 1;
+                (stop != "README.md" && stop != "UnifiedPeek.exe" && stop != "tools/7-Zip/7z2606-src.7z")) return 1;
             var fixture = new UpdatePackage(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"update-fixture-"+id),stageId);
             fixture.Verify(UpdatePackage.Hash(fixture.Archive),new Version(9,10,1),CancellationToken.None,false);
             fixture.Install(delegate {}, name => { if (name == stop) Environment.Exit(77); });
@@ -136,6 +136,7 @@ namespace TrackpadForceClick
             string dll=Path.Combine(root,"ACadSharp.dll");
             File.SetLastWriteTimeUtc(dll,stamp);
             stamp=File.GetLastWriteTimeUtc(dll);
+            bool updateTools = false;
             Action<bool> archive=unsafeEntry=>{
                 using(var output=File.Create(pack.Archive))
                 using(var zip=new ZipArchive(output,ZipArchiveMode.Create))
@@ -145,7 +146,8 @@ namespace TrackpadForceClick
                         using(var stream=zip.CreateEntry(entry).Open())
                         {
                             byte[] bytes=file=="UnifiedPeek.exe" ? File.ReadAllBytes(fixture) :
-                                Encoding.UTF8.GetBytes(file=="README.md"?"updated":"original "+file);
+                                Encoding.UTF8.GetBytes(file=="README.md" || (updateTools && file.StartsWith("tools/",StringComparison.Ordinal))
+                                    ? "updated" : "original "+file);
                             stream.Write(bytes,0,bytes.Length);
                         }
                     }
@@ -199,6 +201,16 @@ namespace TrackpadForceClick
                 finally { if (locked != null) locked.Dispose(); }
                 Assert(incomplete && File.Exists(record) && UpdatePackage.Recover(root)!=null &&
                     File.ReadAllText(readme)=="original README.md","retry failed rollback after lock release");
+                // Interrupt after every tool has been backed up, then simulate the missing subdirectory.
+                updateTools = true;
+                interrupt("tools/7-Zip/7z2606-src.7z");
+                updateTools = false;
+                var tools = UpdatePackage.Files.Where(f => f.StartsWith("tools/",StringComparison.Ordinal)).ToArray();
+                foreach (string file in tools) File.Delete(Path.Combine(root, file));
+                Directory.Delete(Path.Combine(root, "tools", "7-Zip"), false);
+                Directory.Delete(Path.Combine(root, "tools"), false);
+                Assert(UpdatePackage.Recover(root)!=null && tools.All(f => File.ReadAllText(Path.Combine(root,f))=="original "+f),
+                    "restore a missing tools directory from verified backups");
                 File.Delete(readme);
                 interrupt("README.md");
                 Assert(UpdatePackage.Recover(root)!=null && !File.Exists(readme),"remove verified new file without a predecessor");

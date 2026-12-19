@@ -124,11 +124,12 @@ namespace KeyboardPeek
         private int nextId, registeredId;
         private Hotkey registered;
 
-        internal HotkeyWindow(Action pressed, Action scopeChanged)
+        internal HotkeyWindow(Action pressed, Action scopeChanged, bool observeScope = true)
         {
             this.pressed = pressed;
             this.scopeChanged = scopeChanged;
             CreateHandle(new CreateParams { Parent = new IntPtr(-3) }); // HWND_MESSAGE
+            if (!observeScope) return;
             windowEvent = OnWindowEvent;
             foregroundHook = Native.SetWinEventHook(ForegroundEvent, ForegroundEvent, IntPtr.Zero, windowEvent, 0, 0, 0);
             focusHook = Native.SetWinEventHook(FocusEvent, FocusEvent, IntPtr.Zero, windowEvent, 0, 0, 0);

@@ -26,6 +26,8 @@ namespace TrackpadForceClick
         private readonly Dictionary<Uri,Package> packages = new Dictionary<Uri,Package>();
         private XmlElement table;
         private bool initialized;
+        // Set only when a missing local face actually resolves to a font part in this document.
+        internal bool NeedsDesktop { get; private set; }
         private int remaining = 4096, attempts = 8;
 
         internal OfficeEmbeddedFonts(ZipArchive zip, string part, XmlDocument relationships, XmlElement slides, CancellationToken cancel)
@@ -35,7 +37,7 @@ namespace TrackpadForceClick
 
         private GlyphTypeface Resolve(string name, bool bold, bool italic)
         {
-            if (LoginStartup.IsAdministrator || string.IsNullOrEmpty(name)) return null;
+            if (string.IsNullOrEmpty(name)) return null;
             string style = bold ? (italic ? "BoldItalic" : "Bold") : (italic ? "Italic" : "Regular");
             string key = name+"|"+style;
             GlyphTypeface font;
@@ -72,6 +74,11 @@ namespace TrackpadForceClick
                 string target = LocalPreviewOffice.FindTarget(rels,part,id,"font");
                 var entry = LocalPreviewOffice.Part(archive,target);
                 if (entry == null || entry.Length < 64) return null;
+                if (LoginStartup.IsAdministrator)
+                {
+                    NeedsDesktop = true;
+                    return null;
+                }
                 byte[] data;
                 using (var stream = bytes.ReadBytes(entry,8*1024*1024,token)) data=stream.ToArray();
                 if (!Prepare(data,X.Attribute(embed,"fontKey"),!word,out data)) return null;

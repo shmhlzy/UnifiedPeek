@@ -220,8 +220,8 @@ namespace TrackpadForceClick
             request.Add(AutomationElement.ProcessIdProperty);
             request.Add(AutomationElement.NameProperty);
             request.Add(ValuePattern.ValueProperty);
-            AutomationElementCollection controls;
-            using (request.Activate()) controls = root.FindAll(TreeScope.Descendants, DirectoryControls);
+            var controls = BoundedAutomation.Matches(root, DirectoryControls, request, 64);
+            if (controls == null) return;
             foreach (AutomationElement control in controls)
             {
                 var info = control.Cached;
@@ -382,8 +382,8 @@ namespace TrackpadForceClick
                 if (selected.Length != 0)
                     return selected.Length == 1 ? selected[0] : null;
             }
-            var rows = tree.FindAll(TreeScope.Descendants, SelectedNavigationItems);
-            return rows.Count == 1 ? rows[0] : null;
+            var rows = BoundedAutomation.Matches(tree, SelectedNavigationItems, new CacheRequest(), 2);
+            return rows!=null && rows.Count == 1 ? rows[0] : null;
         }
 
         private static bool MatchesNavigationCaption(AutomationElement selected, uint processId, string caption)
@@ -410,8 +410,8 @@ namespace TrackpadForceClick
 
             var request = new CacheRequest();
             request.Add(AutomationElement.NameProperty);
-            AutomationElementCollection rows;
-            using (request.Activate()) rows = view.FindAll(TreeScope.Descendants, VisibleCloudRows);
+            var rows = BoundedAutomation.Matches(view, VisibleCloudRows, request, 512);
+            if (rows == null) return null;
             var observations = new List<PickerCloudEntry>();
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var modifiedRequest = new CacheRequest();
@@ -498,7 +498,8 @@ namespace TrackpadForceClick
             PickerRowMetadata metadata = null)
         {
             if (!PreviewNetwork.IsReading && PreviewNetwork.IsRemote(directory))
-                return ReadNetworkItem(delegate {
+                return ReadNetworkItem(token => {
+                    token.ThrowIfCancellationRequested();
                     SelectionIssue result;
                     var item = FindInDirectory(directory, rowName, nameColumn, out result, searchElapsed, children, childLimit, metadata);
                     return Tuple.Create(item, result);
@@ -506,12 +507,12 @@ namespace TrackpadForceClick
             return FindInDirectory(directory, rowName, nameColumn, out issue, searchElapsed, children, childLimit, metadata);
         }
 
-        internal static ShellPreviewItem ReadNetworkItem(Func<Tuple<ShellPreviewItem, SelectionIssue>> read, out SelectionIssue issue)
+        internal static ShellPreviewItem ReadNetworkItem(Func<System.Threading.CancellationToken, Tuple<ShellPreviewItem, SelectionIssue>> read, out SelectionIssue issue)
         {
             try
             {
-                var result = PreviewNetwork.ReadAsync(NetworkLookups, token => read(), System.Threading.CancellationToken.None,
-                    PreviewNetwork.LookupWaitMs, sta: true).GetAwaiter().GetResult();
+                var result = PreviewNetwork.ReadAsync(NetworkLookups, read, PreviewPreparation.ActiveToken,
+                    PreviewNetwork.LookupWaitMs, sta: true, totalMs: PreviewNetwork.LookupWaitMs).GetAwaiter().GetResult();
                 issue = result.Item2;
                 return result.Item1;
             }
@@ -579,6 +580,7 @@ namespace TrackpadForceClick
             var elapsed = searchElapsed ?? Stopwatch.StartNew();
             foreach (string child in Directory.EnumerateDirectories(directory))
             {
+                PreviewNetwork.CheckSelectionCancellation();
                 if (children.Count >= childLimit || elapsed.ElapsedMilliseconds >= EnumerationBudgetMs)
                 {
                     issue = SelectionIssue.PickerSearchBudgetExceeded;
@@ -614,6 +616,7 @@ namespace TrackpadForceClick
                 // Ask Shell to resolve names only for entries that could match the UIA caption.
                 foreach (FileSystemInfo entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
                 {
+                    PreviewNetwork.CheckSelectionCancellation();
                     if (elapsed.ElapsedMilliseconds >= EnumerationBudgetMs)
                     {
                         if (PreviewNetwork.IsReading) issue = SelectionIssue.NetworkTimeout;
@@ -704,6 +707,7 @@ namespace TrackpadForceClick
 
                 while (elapsed.ElapsedMilliseconds < EnumerationBudgetMs)
                 {
+                    PreviewNetwork.CheckSelectionCancellation();
                     IShellItem child = null;
                     try
                     {

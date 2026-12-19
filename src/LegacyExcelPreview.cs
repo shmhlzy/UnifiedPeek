@@ -42,6 +42,21 @@ namespace TrackpadForceClick
         private const int SharedSegmentLimit = 8192, FormulaSegmentLimit = 128;
         private bool date1904, limitedSharedStrings, limitedText;
 
+        // Count visits, including repeated or overlapping BOUNDSHEET offsets, not just the input stream.
+        internal sealed class RecordBudget
+        {
+            private int bytes=64*1024*1024, records=1000000;
+            private readonly System.Diagnostics.Stopwatch time=System.Diagnostics.Stopwatch.StartNew();
+            internal bool Take(int length)
+            {
+                if (length < 0 || length > bytes || records <= 0) return false;
+                bytes -= length;
+                return (--records & 1023) != 0 || time.ElapsedMilliseconds < 5000;
+            }
+        }
+
+        private readonly RecordBudget scan = new RecordBudget();
+        private sealed class SheetLimit : Exception { }
         private sealed class StringBudgetExceeded : Exception { }
 
         private LegacyExcelPreview(byte[] data, CancellationToken token)
@@ -55,7 +70,12 @@ namespace TrackpadForceClick
             const int streamLimit = 32 * 1024 * 1024;
             byte[] data = storage.Read("Workbook", streamLimit, token, true) ?? storage.Read("Book", streamLimit, token);
             var book = new LegacyExcelPreview(data, token);
-            return book.ReadBook(path);
+            try { return book.ReadBook(path); }
+            catch (SheetLimit)
+            {
+                return new LocalPreviewContent { Kind=LocalPreviewKind.Office, Title=Path.GetFileName(path),
+                    Summary="Excel 97–2003 · 预览已达扫描上限", Text="工作表过多或结构过于复杂，请打开原文件查看。" };
+            }
         }
 
         private LocalPreviewContent ReadBook(string path)
@@ -118,6 +138,7 @@ namespace TrackpadForceClick
         {
             B.Require(data, at, 4);
             int length = B.U16(data, at + 2);
+            if (!scan.Take(length+4)) throw new SheetLimit();
             var record = new Record { Type = B.U16(data, at), Start = at + 4, Length = length };
             B.Require(data, record.Start, length);
             at = record.End;

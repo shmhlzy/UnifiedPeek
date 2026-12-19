@@ -92,7 +92,14 @@ namespace TrackpadForceClick
             }
             if (verifyOnly) return;
             if (before[name] == null) File.Delete(dest);
-            else if (actual == null) File.Move(old, dest);
+            else if (actual == null)
+            {
+                using (var parent = SurfacePenPeek.PinnedPath.DirectoryPath(Path.GetDirectoryName(dest),true))
+                {
+                    CheckPath(dest);
+                    File.Move(old,dest);
+                }
+            }
             else File.Replace(old, dest, null);
             if (CurrentHash(name) != before[name]) throw new IOException("恢复后校验失败：" + name);
         }

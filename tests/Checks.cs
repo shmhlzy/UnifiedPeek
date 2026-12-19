@@ -291,9 +291,29 @@ namespace TrackpadForceClick
         [STAThread]
         private static int Main(string[] args)
         {
+            if (args.Length == 1 && (args[0] == "--admin-peek-checks" || args[0] == "--desktop-peek-checks"))
+                return LocalPreviewChecks.RunDesktopPeek(args[0] == "--admin-peek-checks");
+            if (args.Length == 2 && args[0] == "--prepare-desktop-previews")
+                return LocalPreviewChecks.PrepareDesktopPreviews(args[1]);
+            if (args.Length == 1 && (args[0] == "--desktop-preview-checks" || args[0] == "--admin-preview-checks"))
+                return LocalPreviewChecks.CheckDesktopPreviews(args[0] == "--admin-preview-checks");
+            if (LocalPreviewChecks.ExitPreviewEarly(args)) return 87;
+            if (args.Length==1 && (args[0]=="--emf-probe" || args[0]=="--emf-admin-probe"))
+            {
+                if (LoginStartup.IsAdministrator!=(args[0]=="--emf-admin-probe")) return 34;
+                try { Review054Checks.Metafile();return 0; }
+                catch(Exception ex){ Console.Error.WriteLine(ex);return MetafilePreviewWorker.LastIssue==null ? 30 : 31; }
+            }
+            if (args.Length==1 && args[0]=="--review-054")
+            {
+                try { Review054Checks.Run(); Review054Checks.Metafile();return 0; }
+                catch(Exception ex){ Console.Error.WriteLine(ex);return 1; }
+            }
             if (args.Length==1 && args[0]=="--admin-update-probe") return UpdateHandoffChecks.Verify(true);
             if (args.Length==1 && args[0]=="--standard-update-probe") return UpdateHandoffChecks.Verify(false);
             if (args.Length>0 && args[0]==UpdateRunner.WindowArg) return UpdateHandoffChecks.ObserveChild(args);
+            if (DesktopPreviewWorker.RunIfRequested(args)) return Environment.ExitCode;
+            if (MetafilePreviewWorker.RunIfRequested(args)) return Environment.ExitCode;
             if (LocalPreviewPdf.RunWorkerIfRequested(args)) return Environment.ExitCode;
             if (LocalPreviewDwg.RunWorkerIfRequested(args)) return Environment.ExitCode;
             if (PeekWindowMask.RunGuardIfRequested(args)) return 0;
@@ -309,9 +329,9 @@ namespace TrackpadForceClick
                     LocalPreviewChecks.SearchSmoke(args[1],args[2]);
                     return 0;
                 }
-                if (args.Length == 1 && args[0] == "--common-picker-smoke")
+                if (args.Length == 1 && (args[0] == "--common-picker-smoke" || args[0] == "--picker-controls"))
                 {
-                    CommonPickerSmoke.Run();
+                    CommonPickerSmoke.Run(args[0] == "--picker-controls");
                     return 0;
                 }
                 if (args.Length == 1 && args[0] == "--common-picker-search-smoke")
@@ -322,6 +342,11 @@ namespace TrackpadForceClick
                 if (args.Length == 2 && args[0] == "--image-limit-smoke")
                 {
                     LocalPreviewChecks.ImageLimitSmoke(args[1]);
+                    return 0;
+                }
+                if (args.Length == 1 && args[0] == "--cad-progress-smoke")
+                {
+                    LocalPreviewChecks.RunCadSmoke(null);
                     return 0;
                 }
                 if (args.Length == 2 && args[0] == "--cad-preview-smoke")
@@ -397,6 +422,7 @@ namespace TrackpadForceClick
                 if (args.Length == 2 && args[0] == "--workers")
                 {
                     int workers = KeyboardPeek.PdfWorkerChecks.Run(args[1]) + LocalPreviewChecks.RunPackagedDwgWorker(args[1]);
+                    if (!LoginStartup.IsAdministrator) workers += Review054Checks.PackagedMetafile(args[1]);
                     Console.WriteLine("Packaged worker checks passed: {0}", workers);
                     return 0;
                 }
@@ -523,6 +549,7 @@ namespace TrackpadForceClick
                 checks += LoginStartupChecks.Run();
                 checks += StartupCleanupChecks.Run();
                 checks += PortableUpdateChecks.Run();
+                checks += Review054Checks.Run();
                 checks += StartupMigrationChecks.Run();
                 checks += ClickProfileChecks.Run();
                 checks += CustomClickChecks.Run();

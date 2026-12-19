@@ -725,6 +725,7 @@ namespace TrackpadForceClick
             {
                 using (var bytes = artwork.ReadBytes(entry, 5 * 1024 * 1024, token))
                 {
+                    if (!PreviewRaster.Embedded(bytes)) return null;
                     var decoder = BitmapDecoder.Create(bytes, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
                     if (decoder.Frames.Count == 0) return null;
                     var frame = decoder.Frames[0];

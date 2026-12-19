@@ -25,10 +25,16 @@ namespace TrackpadForceClick
         internal static bool Ready(PreviewTarget target, string path, string executable,
             PreviewFileAvailability snapshot, LocalPreviewIssue issue, bool restricted)
         {
-            if (!ValidSurface(target) || !SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty ||
+            if (!ValidSurface(target) || (!SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty && !LoginStartup.IsAdministrator) ||
                 string.IsNullOrEmpty(executable) || string.IsNullOrEmpty(path) || restricted ||
                 !AllowsContent(issue) || target.ResolvedItem == null || target.ResolvedItem.NativeOnly ||
                 !string.Equals(target.ResolvedItem.FilePath, path, StringComparison.OrdinalIgnoreCase)) return false;
+            return EligibleFile(path, snapshot);
+        }
+
+        internal static bool EligibleFile(string path, PreviewFileAvailability snapshot)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
             bool absolute = path.StartsWith(@"\\",StringComparison.Ordinal) ||
                 (path.Length>2 && path[1]==':' && (path[2]=='\\' || path[2]=='/'));
             if (!absolute || snapshot == null || snapshot.State != CloudAvailability.Available ||

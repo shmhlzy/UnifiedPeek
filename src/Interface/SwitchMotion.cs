@@ -142,6 +142,7 @@ namespace TrackpadForceClick
 
         private static Color Blend(Color a,Color b,float fraction)
         {
+            fraction=float.IsNaN(fraction)?0:Math.Max(0,Math.Min(1,fraction));
             return Color.FromArgb((int)Math.Round(a.R+(b.R-a.R)*fraction),
                 (int)Math.Round(a.G+(b.G-a.G)*fraction),(int)Math.Round(a.B+(b.B-a.B)*fraction));
         }

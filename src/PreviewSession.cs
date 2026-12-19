@@ -61,6 +61,8 @@ namespace TrackpadForceClick
         private string imageInformation;
         private long imageThumbnailAt = -1, imageClearAt = -1;
         private Process process;
+        private DesktopPeek desktopPeek;
+        private long desktopStarted;
         private readonly long startedTimestamp = Stopwatch.GetTimestamp();
         private readonly Stopwatch elapsed = Stopwatch.StartNew();
         private int processId;
@@ -364,13 +366,20 @@ namespace TrackpadForceClick
         // Re-read the same list on its worker before opening the file body.
         private void ConfirmSearchRow(string file, PreviewFileAvailability snapshot)
         {
-            timer.Interval = SelectionWakeRetry.TimeoutMs;
+            // Network availability has its own deadline. Do not grant a second full
+            // selection budget, or charge the network metadata wait a second time.
+            long consumed = remotePreview ? SelectionMilliseconds : elapsed.ElapsedMilliseconds;
+            int remaining = SelectionWakeRetry.Remaining(consumed);
+            if (remaining == 0) { Reject("核对搜索结果超时"); return; }
+            long started = elapsed.ElapsedMilliseconds;
+            timer.Interval = remaining;
             timer.Start();
             preparation.Resolve(target, delegate(SelectionResult result) {
                 if (closed) return;
                 selectionUi.Post(delegate {
                     if (closed || preparation == null) return;
                     timer.Stop();
+                    if (elapsed.ElapsedMilliseconds-started >= remaining) { Reject("核对搜索结果超时"); return; }
                     if (result.Issue == SelectionIssue.SearchAccessDenied)
                     { Reject(SelectionWakeRetry.Describe(result.Issue)); return; }
                     if (result.Issue != SelectionIssue.None || !string.Equals(result.Path, file, StringComparison.Ordinal) ||
@@ -565,7 +574,8 @@ namespace TrackpadForceClick
             bool dwg = kind == LocalPreviewKind.Cad && LocalPreviewCad.IsDwg(file);
             LocalPreviewContent embedded = null;
             Action<LocalPreviewContent> showInitial = delegate(LocalPreviewContent initial) {
-                if (dwg && initial.PageImage != null) Interlocked.Exchange(ref embedded, initial);
+                if (initial.PageImage != null && (dwg || initial.NeedsDesktopFont))
+                    Interlocked.Exchange(ref embedded, initial);
                 try
                 {
                     selectionUi.Post(delegate {
@@ -601,6 +611,7 @@ namespace TrackpadForceClick
                             Debug.WriteLine(ex);
                             var saved = Volatile.Read(ref embedded);
                             if (saved == null) content = LocalPreviewContent.ReadCloudDetails(file, known.WithIssue(PreviewNetwork.Issue(ex)), token);
+                            else if (saved.NeedsDesktopFont) content = saved;
                             else
                             {
                                 var issue = PreviewNetwork.Issue(ex);
@@ -639,7 +650,7 @@ namespace TrackpadForceClick
 
         internal static Task<LocalPreviewContent> ReadNetworkContent(Func<CancellationToken, LocalPreviewContent> parse, CancellationToken token, bool dwg = false)
         {
-            return PreviewNetwork.ReadAsync(NetworkContentReaders, parse, token, totalMs: dwg ? 60000 : Timeout.Infinite);
+            return PreviewNetwork.ReadAsync(NetworkContentReaders, parse, token, totalMs: dwg ? 60000 : PreviewNetwork.TotalReadMs);
         }
 
         private void CompleteContentRead(CancellationTokenSource read, LocalPreviewContent content)
@@ -703,7 +714,7 @@ namespace TrackpadForceClick
         private void LaunchRetainedPeek()
         {
             // Use the resolved path, never the Explorer selection at click time.
-            var native = OpenKnownFile(selectedFile, exe, null);
+            var native = OpenKnownFile(selectedFile, exe, null, openedSnapshot);
             if (native.IsClosed)
             {
                 RebaseFocus();
@@ -1143,7 +1154,7 @@ namespace TrackpadForceClick
             }
             // A hover need not be the current Shell selection. Address that
             // file explicitly instead of asking the resident viewer to toggle.
-            if (target.HoverPosition != null) { Launch(null); return; }
+            if (target.HoverPosition != null || LoginStartup.IsAdministrator) { Launch(null); return; }
             // Keep an existing local view until the external handoff actually starts.
             // A failed or busy PowerToys launch must not dismiss another request.
             if (residentReplacementStarted < 0) residentReplacementStarted = elapsed.ElapsedMilliseconds;
@@ -1230,10 +1241,11 @@ namespace TrackpadForceClick
             return true;
         }
 
-        internal static PreviewSession OpenKnownFile(string file, string exe, Action<string> status)
+        internal static PreviewSession OpenKnownFile(string file, string exe, Action<string> status, PreviewFileAvailability snapshot = null)
         {
             var session = new PreviewSession(exe, status, null);
             session.selectedFile = file;
+            session.openedSnapshot = snapshot;
             session.Launch(null);
             return session;
         }
@@ -1269,29 +1281,64 @@ namespace TrackpadForceClick
                 { Reject(elapsed.ElapsedMilliseconds >= SelectionWakeRetry.TimeoutMs ? "等待选区超时" : "等待选区时窗口或指针已改变"); return; }
                 RequestSelection(); return;
             }
+            if (desktopPeek != null && process == null)
+            {
+                PollDesktopPeek();
+                return;
+            }
             if (process == null)
             {
                 Reject("读取所选项目超时");
                 return;
             }
-            if (process.HasExited)
+            try
             {
-                Present(PeekAppearance.Exited);
-                if (process.ExitCode != 0) Report("Peek 已退出，代码 " + process.ExitCode);
-                Close();
-                return;
+                if (process.HasExited)
+                {
+                    Present(PeekAppearance.Exited);
+                    if (process.ExitCode != 0) Report("Peek 已退出，代码 " + process.ExitCode);
+                    Close();
+                    return;
+                }
+                if (WindowHandle == IntPtr.Zero)
+                {
+                    process.Refresh();
+                    IntPtr window = process.MainWindowHandle;
+                    Present(WarmPeek.InspectPresentation(window,ProcessId,cliLeaf,cliDisplay));
+                    if (window == IntPtr.Zero || !Native.IsWindowVisible(window) || !Native.OwnedBy(window, ProcessId)) return;
+                    windowHandle = window;
+                    timer.Interval = keptAfterRelease ? 250 : 100;
+                    ObserveRetainedFocus(false);
+                }
+                else Present(WarmPeek.InspectPresentation(WindowHandle,ProcessId,cliLeaf,cliDisplay));
             }
-            if (WindowHandle == IntPtr.Zero)
+            catch (InvalidOperationException) { Reject("Peek 已退出。"); }
+            catch (System.ComponentModel.Win32Exception) { Reject("无法确认 Peek 窗口。"); }
+        }
+
+        private void PollDesktopPeek()
+        {
+            try
             {
-                process.Refresh();
-                IntPtr window = process.MainWindowHandle;
-                Present(WarmPeek.InspectPresentation(window,ProcessId,cliLeaf,cliDisplay));
-                if (window == IntPtr.Zero || !Native.IsWindowVisible(window) || !Native.OwnedBy(window, ProcessId)) return;
-                windowHandle = window;
-                timer.Interval = keptAfterRelease ? 250 : 100;
-                ObserveRetainedFocus(false);
+                if (elapsed.ElapsedMilliseconds - desktopStarted >= HandoffTimeoutMs)
+                { Reject("普通权限 Peek 启动超时。"); return; }
+                if (desktopPeek.NeedsConfirmation)
+                {
+                    // A manual handoff owns the retained file. Automatic dispatch must
+                    // still match the original source, even after Explorer starts the helper.
+                    if (target != null && (preparation == null || !preparation.SameSource(target)))
+                    { Reject("项目或前台已改变"); return; }
+                    desktopPeek.Confirm();
+                }
+                if (!desktopPeek.Completed) return;
+                process = desktopPeek.Viewer;
+                WatchPrivateViewer(null);
             }
-            else Present(WarmPeek.InspectPresentation(WindowHandle,ProcessId,cliLeaf,cliDisplay));
+            catch (Exception ex)
+            {
+                Debug.WriteLine(ex);
+                Reject("未能以普通权限打开 Peek，请确认文件未变化且当前用户可以读取。");
+            }
         }
 
         private void Launch(string fallbackReason)
@@ -1306,25 +1353,40 @@ namespace TrackpadForceClick
             }
             try
             {
+                if (LoginStartup.IsAdministrator)
+                {
+                    desktopStarted = elapsed.ElapsedMilliseconds;
+                    desktopPeek = new DesktopPeek(selectedFile, exe, openedSnapshot);
+                    timer.Interval = 30;
+                    timer.Start();
+                    return;
+                }
+                if (!SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty)
+                { Reject("无法确认 Peek 的运行权限。"); return; }
                 process = Process.Start(new ProcessStartInfo(exe, Preview.QuoteItemPath(selectedFile)) {
                     UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)
                 });
                 if (process == null) throw new InvalidOperationException("没有新建 Peek 进程");
-                processId = process.Id;
-                DispatchMilliseconds = elapsed.ElapsedMilliseconds;
-                presentation = new PreviewPresentation(false,DispatchMilliseconds);
-                cliLeaf = Path.GetFileName(selectedFile.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar));
-                cliDisplay = target == null ? null : target.SelectedDisplayName;
-                presentationHandler = OnPrivateWindow;
-                presentationHook = Native.SetWinEventHook(0x8002, 0x8003,
-                    IntPtr.Zero,presentationHandler,(uint)processId,0,0);
-                // Keep the process handle open so later cleanup can only affect this launch.
-                IntPtr privateHandle = process.Handle;
-                timer.Interval = 30; timer.Start();
-                NotifyOpening();
-                Report((string.IsNullOrEmpty(fallbackReason) ? "已启动独立 Peek 预览" : fallbackReason + "，已启动独立预览") + RetrySummary());
+                WatchPrivateViewer(fallbackReason);
             }
             catch (Exception e) { Reject("启动 Peek 失败，错误码 0x" + e.HResult.ToString("X8")); }
+        }
+
+        private void WatchPrivateViewer(string fallbackReason)
+        {
+            processId = process.Id;
+            DispatchMilliseconds = elapsed.ElapsedMilliseconds;
+            presentation = new PreviewPresentation(false,DispatchMilliseconds);
+            cliLeaf = Path.GetFileName(selectedFile.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar));
+            if (target != null) cliDisplay = target.SelectedDisplayName;
+            presentationHandler = OnPrivateWindow;
+            presentationHook = Native.SetWinEventHook(0x8002, 0x8003,
+                IntPtr.Zero,presentationHandler,(uint)processId,0,0);
+            // Keep the process handle open so later cleanup can only affect this launch.
+            IntPtr privateHandle = process.Handle;
+            timer.Interval = 30; timer.Start();
+            NotifyOpening();
+            Report((string.IsNullOrEmpty(fallbackReason) ? "已启动独立 Peek 预览" : fallbackReason + "，已启动独立预览") + RetrySummary());
         }
 
         private void Report(string message) { if (status != null) status(message); }
@@ -1697,9 +1759,22 @@ namespace TrackpadForceClick
             if (warm != null) warm.Close();
             Process own = process;
             process = null;
+            if (desktopPeek != null)
+            {
+                // A PID from the desktop is for observation only, never elevated cleanup.
+                desktopPeek.Dispose();
+                desktopPeek = null;
+                return;
+            }
+            ClosePrivateViewer(own, windowHandle, false);
+        }
+
+        internal static void ClosePrivateViewer(Process own, IntPtr windowHandle, bool wait)
+        {
             if (own == null) return;
             try
             {
+                int processId = own.Id;
                 if (own.HasExited) { own.Dispose(); return; }
                 own.Refresh();
                 IntPtr hwnd = Native.OwnedBy(windowHandle, processId) ? windowHandle : own.MainWindowHandle;
@@ -1709,13 +1784,15 @@ namespace TrackpadForceClick
                     // belongs exclusively to this press; stop it before it can surface later.
                     own.Kill(); own.Dispose(); return;
                 }
-                ThreadPool.QueueUserWorkItem(delegate
+                WaitCallback finish = delegate
                 {
                     try { if (!own.WaitForExit(1400)) own.Kill(); }
                     catch (InvalidOperationException) { }
                     catch (System.ComponentModel.Win32Exception) { }
                     finally { own.Dispose(); }
-                });
+                };
+                if (wait) finish(null);
+                else ThreadPool.QueueUserWorkItem(finish);
             }
             catch (InvalidOperationException) { own.Dispose(); }
             catch (System.ComponentModel.Win32Exception) { own.Dispose(); }

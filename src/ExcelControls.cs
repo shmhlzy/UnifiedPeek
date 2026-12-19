@@ -74,7 +74,8 @@ namespace TrackpadForceClick
             if (name == "oleObject") { uncertain = true; return; }
             if (name == "legacyDrawing")
             {
-                drawing = reader.GetAttribute("r:id") ?? reader.GetAttribute("id","http://schemas.openxmlformats.org/officeDocument/2006/relationships");
+                drawing = reader.GetAttribute("r:id") ?? reader.GetAttribute("id","http://schemas.openxmlformats.org/officeDocument/2006/relationships") ??
+                    reader.GetAttribute("id","http://purl.oclc.org/ooxml/officeDocument/relationships");
                 return;
             }
             if (name != "dataValidation" && name != "control") return;

@@ -7,7 +7,12 @@ namespace TrackpadForceClick
 {
     internal sealed class PressureMeter : Control
     {
-        internal int Maximum=255;
+        private int maximum=255;
+        internal int Maximum
+        {
+            get { return maximum; }
+            set { maximum=Math.Max(1,value); this.value=Math.Min(this.value,maximum); Invalidate(); }
+        }
         private int value, threshold;
         internal int Threshold
         {
@@ -17,7 +22,7 @@ namespace TrackpadForceClick
         internal int Value
         {
             get { return value; }
-            set { if (this.value!=value) { this.value=value;Invalidate(); } }
+            set { int next=Math.Max(0,Math.Min(Maximum,value)); if (this.value!=next) { this.value=next;Invalidate(); } }
         }
         internal PressureMeter()
         {
@@ -37,7 +42,7 @@ namespace TrackpadForceClick
                 SettingsTheme.Round(g,new RectangleF(0,y,Width*(float)value/Maximum,h),h/2,
                     value>=threshold ? SettingsTheme.Pick(0x004578,0x97E1FF) : SettingsTheme.Accent,Color.Transparent);
             if(threshold<=0)return;
-            float x=Width*(float)threshold/Maximum;
+            float x=Width*(float)Math.Min(Maximum,threshold)/Maximum;
             using(var p=new Pen(SettingsTheme.Ink,Math.Max(1,Height*.17f)))
                 g.DrawLine(p,x,0,x,Height);
         }

@@ -20,9 +20,9 @@ namespace TrackpadForceClick
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
             new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.DataItem));
 
-        internal static void Run()
+        internal static void Run(bool controlsOnly = false)
         {
-            Require(Native.GetForegroundWindow() != IntPtr.Zero, "An interactive desktop is required.");
+            if (!controlsOnly) Require(Native.GetForegroundWindow() != IntPtr.Zero, "An interactive desktop is required.");
             Application.EnableVisualStyles();
             string root = Path.Combine(Path.GetTempPath(), "TrackpadForceClick-picker-" + Guid.NewGuid().ToString("N"));
             string folder = Path.Combine(root, "项目 文件夹");
@@ -34,7 +34,7 @@ namespace TrackpadForceClick
                 foreach (string mode in new[] { "open", "save", "folder" })
                 {
                     string ready = root + "." + mode;
-                    try { CheckDialog(mode, root, ready, folder, file); }
+                    try { CheckDialog(mode, root, ready, folder, file, controlsOnly: controlsOnly); }
                     finally { File.Delete(ready); }
                 }
             }
@@ -270,7 +270,7 @@ namespace TrackpadForceClick
         }
 
         private static Point? CheckDialog(string mode, string directory, string ready, string folder, string file,
-            int? fillerCount = null, bool requireSuccess = false, Point? knownRowOffset = null)
+            int? fillerCount = null, bool requireSuccess = false, Point? knownRowOffset = null, bool controlsOnly = false)
         {
             Point original, placed = Point.Empty;
             bool moved = false;
@@ -290,6 +290,48 @@ namespace TrackpadForceClick
                         dialog = new IntPtr(handle);
                         return Native.IsWindowVisible(dialog) && Native.OwnedBy(dialog, fixture.Id);
                     }, 5000, "The " + mode + " picker did not become visible.");
+                    if (controlsOnly)
+                    {
+                        // Exercise the real Shell provider without needing input focus or moving the pointer.
+                        var clock = Stopwatch.StartNew();
+                        var target = new PreviewTarget { Foreground = dialog, CommonPicker = true };
+                        CommonPickerSelection.ResetCache();
+                        Wait(delegate {
+                            target.ShellView = Native.SingleVisibleChild(dialog, "SHELLDLL_DefView", null);
+                            return target.ShellView != IntPtr.Zero &&
+                                String.Equals(CommonPickerSelection.WarmLocation(target), directory, StringComparison.OrdinalIgnoreCase);
+                        }, 2500, "The " + mode + " picker did not resolve its fixture directory.");
+                        Require(String.Equals(CommonPickerSelection.WarmLocation(target), directory, StringComparison.OrdinalIgnoreCase),
+                            "The cached picker location changed.");
+                        var shell = AutomationElement.FromHandle(target.ShellView);
+                        var request = new CacheRequest { TreeFilter = Automation.RawViewCondition };
+                        request.Add(AutomationElement.ControlTypeProperty);
+                        request.Add(AutomationElement.BoundingRectangleProperty);
+                        request.Add(AutomationElement.NameProperty);
+                        request.Add(AutomationElement.ProcessIdProperty);
+                        request.Add(AutomationElement.IsOffscreenProperty);
+                        var expected = mode == "folder" ? new[] { folder } : new[] { folder, file };
+                        foreach (var path in expected)
+                        {
+                            var sample = FindRow(shell, path);
+                            var matches = BoundedAutomation.Matches(shell, itemType, request, 512);
+                            Require(matches != null, "The fixture row query exceeded its budget.");
+                            var hit = matches.Single(m => Automation.Compare(m, sample));
+                            var box = hit.Cached.BoundingRectangle;
+                            target.Point = new Point((int)(box.X + box.Width / 2), (int)(box.Y + box.Height / 2));
+                            SelectionIssue issue;
+                            var resolved = CommonPickerSelection.Read(target, hit, null, out issue);
+                            Require(String.Equals(resolved, path, StringComparison.OrdinalIgnoreCase),
+                                "Failed to resolve " + mode + " item " + Path.GetFileName(path) + ": " + issue);
+                        }
+                        if (expected.Length > 1)
+                            Require(BoundedAutomation.Matches(shell, itemType, request, 1) == null,
+                                "A truncated picker query must not be accepted as a unique result.");
+                        Console.WriteLine("{0} picker address, cached read and {1} item(s): {2} ms",
+                            mode, expected.Length, clock.ElapsedMilliseconds);
+                        CommonPickerSelection.ResetCache();
+                        return null;
+                    }
                     Native.SetForegroundWindow(dialog);
                     Wait(delegate { return Native.GetForegroundWindow() == dialog; }, 1500,
                         "The picker cannot use the foreground. No pointer movement was attempted.");

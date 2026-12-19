@@ -22,6 +22,13 @@ namespace TrackpadForceClick
             "tools/7-Zip/License.txt","tools/7-Zip/LGPL-2.1.txt","tools/7-Zip/7z2606-src.7z","UnifiedPeek.exe" };
 
         internal readonly string Root, Stage, Id;
+        internal readonly string SignalId;
+
+        // Each retry owns a separate folder. The elevated tray listens to the window's stable event.
+        internal static UpdatePackage ForDownload(string root, string session)
+        {
+            return new UpdatePackage(root,Guid.NewGuid().ToString("N"),session);
+        }
         internal string Archive { get { return Path.Combine(Stage,DownloadName); } }
         internal string Launcher { get { return Path.Combine(Stage,Worker); } }
         private readonly Dictionary<string,string> expected = new Dictionary<string,string>();
@@ -50,8 +57,12 @@ namespace TrackpadForceClick
             return Guid.TryParseExact(id,"N",out parsed);
         }
 
-        internal UpdatePackage(string root, string id)
+        internal UpdatePackage(string root, string id) : this(root,id,id) { }
+
+        internal UpdatePackage(string root,string id,string signalId)
         {
+            if(!ValidId(signalId))throw new ArgumentException("更新会话标识无效。");
+            SignalId=signalId;
             if (!ValidId(id)) throw new ArgumentException("更新目录标识无效。");
             Root=Path.GetFullPath(root);
             Id=id;

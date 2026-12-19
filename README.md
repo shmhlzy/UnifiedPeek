@@ -1,12 +1,20 @@
-# UnifiedPeek 0.5.4
+# UnifiedPeek 0.5.5
 
 在 Windows 上看文件，有时只想瞄一眼。选中文件按 **Ctrl + Alt + Space**，用妙控板在文件上再压深一点，或者把笔尖悬停在文件名上，都能打开同一个预览窗口。只用键盘也可以，没接妙控板或手写笔不影响其他入口。
 
 [下载 Windows x64 便携版](https://github.com/shmhlzy/UnifiedPeek/releases/latest/download/UnifiedPeek_Windows_Portable.zip) · [最新发行说明](https://github.com/shmhlzy/UnifiedPeek/releases/latest) · [检查更新](#update) · [清理启动项](#cleanup) · [Office 预览](#office)
 
-> **准备升级？** 用左下角的「检查更新」可以保留设置。已经手动换了目录或覆盖了旧版，也可以从新版[迁移或移除旧启动登记](#migration)。打算彻底删除程序时，请先移除启动项与管理员授权，再从托盘退出。
+## 0.5.5 有什么变化？
 
-![常规设置与权限](https://raw.githubusercontent.com/shmhlzy/UnifiedPeek/v0.5.4/docs/settings.png)
+**开着管理员模式，也能看没有缩略图的 DWG 了。** 有缩略图的图纸会先显示一张小图，画好后在原窗口换成高清图。没有缩略图就直接开始画。管理员模式也能用 7-Zip 查看压缩包目录、显示部分 Word 和 PowerPoint 内嵌字体，以及[切换到 PowerToys Peek](#powertoys-peek-回退)。这些工作交给普通权限的助手处理。
+
+这次还修复了 PowerPoint 里的细长图片可能占用过多内存、预览动画掉帧时拖得太久，以及更新下载失败后有时无法重试等问题。[查看相对 0.5.4 的全部改动](https://github.com/shmhlzy/UnifiedPeek/releases/tag/v0.5.5)
+
+**从 0.5.4 升级**　点设置左下角的「检查更新」，按提示安装。设置、日志和自定义搜索名单都会保留。已开启管理员启动时，Windows 可能会请你重新确认授权，不用事先移除启动项。
+
+**手动换目录**　如果你已把新版本解压到另一个文件夹，请从新版[迁移或移除旧的启动登记](#migration)。如果要彻底删除程序，请先[清理启动项与管理员授权](#cleanup)，再从托盘退出。
+
+![UnifiedPeek 0.5.5 的常规设置与权限页面](https://raw.githubusercontent.com/shmhlzy/UnifiedPeek/v0.5.5/docs/settings.png)
 
 ## 第一次运行
 
@@ -36,7 +44,7 @@
 
 如果 Windows 仍强制更新窗口使用管理员权限，程序会停止自动安装。可以从托盘退出，在普通权限的便携目录终端运行 `.\UnifiedPeek.exe --check-update`。请保持原文件夹可写，并在更新期间避免手动移动文件。若 GitHub 暂时无法连接，请稍后重试，或打开[最新发行页](https://github.com/shmhlzy/UnifiedPeek/releases/latest)手动下载。
 
-**从 0.5.4 开始，更新器会在替换文件前保存恢复记录。** 如果更新中断，请保留原目录中的 `.UnifiedPeek-update.pending` 和以 `.UnifiedPeek-update-` 开头的暂存目录，用普通权限双击原来的程序。主程序最后替换。如果它还是旧版，程序会核实备份并还原已替换的文件。如果新版文件已齐全，程序会保留新版。请在「启动与权限」中核对管理员任务。遇到备份损坏或文件被另行修改，程序会停止恢复，请保留原目录，将完整包解压到新文件夹。从 0.5.3 及更早版本升级到 0.5.4 时，执行安装的仍是旧版更新器，这次升级还没有中断恢复功能。
+**从 0.5.4 开始，更新器会在替换文件前保存恢复记录。** 如果更新中断，请保留原目录中的 `.UnifiedPeek-update.pending` 和以 `.UnifiedPeek-update-` 开头的暂存目录，用普通权限双击原来的程序。主程序最后替换。如果它还是旧版，程序会核实备份并还原已替换的文件。如果新版文件已齐全，程序会保留新版。请在「启动与权限」中核对管理员任务。遇到备份损坏或文件被另行修改，程序会停止恢复，请保留原目录，将完整包解压到新文件夹。从 0.5.3 及更早版本直接升级时，执行安装的仍是旧版更新器，这次升级还没有中断恢复功能。
 
 **安装包和 SHA-256 都由 GitHub 提供。** 当前便携版没有独立的发布签名。请从项目发行页获取完整包。更新器只接受已知文件清单。若某个版本改变了随包组件，请按发行说明手动换目录升级。
 
@@ -157,12 +165,14 @@
 
 ## PowerToys Peek 回退
 
-键盘、妙控板和手写笔使用相同的规则。需要已安装且能定位 PowerToys Peek，UnifiedPeek 以普通权限运行，目标来自资源管理器或桌面并具有已核实的文件系统路径。
+键盘、妙控板和手写笔使用相同的规则，普通模式和管理员模式都可以回退。请先安装 PowerToys 并启用 Peek。UnifiedPeek 需要能找到 Peek 的程序文件，并能确认资源管理器或桌面中目标的完整路径。
+
+**管理员模式**　UnifiedPeek 通过当前账户的 Windows 桌面启动普通权限助手。助手再次核对文件，按完整路径打开独立的 Peek 窗口。切换选区不会让保留预览改为打开新选中的文件。关闭时只处理这次启动的窗口，不切换已有的常驻 Peek 窗口。如果桌面助手无法启动、便携包已被替换或普通权限无法访问目标，交接可能失败。
 
 - **自动回退**　先尝试内置预览。即使只有文件属性，也会保留这个窗口。仅当普通属性预览窗口创建失败、项目和来源仍可确认、且无需绕过专用解析器或图片限制时，才尝试自动打开 Peek。悬停时使用笔尖下已确认的路径，不改变选区。
 - **手动回退**　内置预览加载成功并保留后，可点击右下角的「用 PowerToys Peek 预览」。不再按扩展名或系统预览处理器筛选。普通图片、PDF、文本、Office、压缩包、音视频、无扩展名文件和文件夹均可请求切换。具体显示效果取决于 Peek。
 - **失败与重试**　点击时再次核对文件状态。目标已变化或不可用时保留原窗口，请重新预览。启动过程中原窗口继续显示，只有确认 Peek 显示了目标才收起。启动失败或约 8 秒内未确认目标时可点击「重试 PowerToys Peek」。
-- **限制**　管理员模式、系统文件对话框、Everything 等搜索结果、没有实际路径的虚拟项目、未完整下载的云文件、已识别的加密或损坏文件、超限及读取出错的项目都不交给外部 Peek。仅显示内嵌图的超限 RAW 同样受限。
+- **限制**　系统文件对话框、Everything 等搜索结果、没有实际路径的虚拟项目、未完整下载的云文件、已识别的加密或损坏文件、超限及读取出错的项目都不交给外部 Peek。仅显示内嵌图的超限 RAW 同样受限。
 
 进入保留状态的操作仍由各入口独立控制。键盘选「保留预览」，妙控板开启「松手后保留预览」并松开，手写笔在取消某项收起条件后执行该动作，且没有同时触发其他收起条件。
 
@@ -196,7 +206,7 @@
 - **Excel** 支持一格里的不同字体、带复选框格式的布尔值、数据验证列表和常见的浮动复选框、下拉框。普通 TRUE/FALSE 仍显示为文字。选择和复制单元格时保留原值。
 - **PowerPoint** 能分别使用正文、特殊符号和项目符号指定的字体。
 
-程序优先使用电脑上已有的字体，包括 Wingdings、Wingdings 2、Wingdings 3、Webdings 和 Symbol。普通权限下，部分 Word 和 PowerPoint 内嵌字体可以在内存中临时读取，预览结束后释放，不会安装到系统。管理员模式下只使用本机字体。内嵌字体太大、压缩方式不支持、字形缺失或文本需要复杂排版时，可能仍会使用替代字体。
+程序优先使用电脑上已有的字体，包括 Wingdings、Wingdings 2、Wingdings 3、Webdings 和 Symbol。如果本机没有文档用到的字体，程序会尝试在内存中读取 Word 或 PowerPoint 内嵌的字体，预览结束后释放，不会安装到系统。管理员模式下会先用本机字体排版，再由普通权限进程用内嵌字体重绘首页。重绘失败仍可看之前的页面。内嵌字体太大、压缩方式不支持、字形缺失或文本需要复杂排版时，可能仍会使用替代字体。
 
 遇到“部分字体已替代”“选项待核对”等提示，请打开原文件确认。预览不会执行宏、运行 ActiveX 控件、打开外部工作簿或重新计算公式。旧式 DOC、XLS 和 PPT 的字体显示也有改进，复杂表单仍可能简化。
 
@@ -213,7 +223,19 @@
 
 建议 Windows 11 x64。键盘无需专用驱动。妙控板功能面向 Apple Magic Trackpad USB-C A3120，沿用 [MagicTrackpad2ForWindows v2.3](https://github.com/vitoplantamura/MagicTrackpad2ForWindows/releases/tag/v2.3) 驱动。蓝牙振动可在「妙控板重按反馈与预览」中按需授权本次会话，在「妙控板驱动设置」中应用档位时可能需要单独授权。手写笔需要后台笔坐标报告，支持情况可在「手写笔悬停预览」中点「兼容性检查」。无振动的笔也可以使用悬停。
 
-图片、文本、PDF、Office、Visio、CAD、压缩包和文件夹等使用内置预览。复杂文档和图纸可能有简化。PowerToys Peek 为可选组件。以管理员身份启动时，禁用外部 Peek、7-Zip 及 DWG 高清重绘。PDF 和 DWG 渲染可临时启动同一 EXE 的工作进程。
+图片、文本、PDF、Office、Visio、CAD、压缩包和文件夹等使用内置预览。复杂文档和图纸可能有简化。PowerToys Peek 为可选组件。管理员模式下也可通过普通权限助手[切换到 Peek](#powertoys-peek-回退)。
+
+### 管理员模式下能看到哪些内容？
+
+遇到下面几类文件时，管理员托盘会通过 Windows 桌面临时启动普通权限的 UnifiedPeek 进程。只要原便携包还在、程序文件与正在运行的版本一致，并且当前用户能读取文件，就可以直接预览，无需为每次预览确认管理员权限。
+
+- **DWG、DWT**　有缩略图时先显示缩略图，画好后在同一个窗口换成高清图。没有缩略图时直接绘制。图纸超过 128 MiB、重绘超时或解析失败时，保留已有缩略图或显示文件信息和原因。
+- **7z、RAR 等压缩包**　用普通权限的 7-Zip 读取目录，不解压文件。读取失败时会尝试系统 tar。目录加密时提示需要密码。若都无法读取，就显示文件信息。
+- **Word、PowerPoint**　文档没有缩略图也能从正文或幻灯片内容生成首页。只在需要使用文档内嵌字体时额外重绘。
+- **Visio**　优先使用能绘制的页面。需要读取文档指定的矢量封面时，含扩展记录的图元交给普通权限进程。如果绘制失败，尽量保留备用位图、文字或模板信息。
+- **PowerToys Peek**　保留预览后，如果右下角有「用 PowerToys Peek 预览」，点它就能切换。确认 Peek 已经显示目标文件后，内置窗口才会收起。
+
+如果这些功能没能打开文件，先看看普通权限的资源管理器能否读取它。资源管理器不可用、当前账户没有读取权限，或者程序运行时便携包被换掉，都可能导致助手无法完成预览。PDF 仍由单独的 UnifiedPeek 进程调用 Windows 的 PDF 接口渲染，它继承托盘的权限。
 
 ## 便携目录和升级
 
@@ -234,7 +256,7 @@
 
 基于 TrackpadForceClick 2.6.3、KeyboardPeek 0.3.0 和 SurfacePenPeek 1.0.0。共用预览及妙控板代码在 `src`，键盘和笔输入在 `src/Keyboard`、`src/Pen`。控制权处理见 `src/PreviewCoordinator.cs`。
 
-安装 Windows SDK 和 .NET Framework 4.8，在项目目录运行 PowerShell。默认输出到 `release/0.5.4`，打包脚本生成 `release/UnifiedPeek_Windows_Portable.zip`，另在 `release/packages/0.5.4` 保存同一份 ZIP，不打包便携目录的配置和日志。构建脚本使用系统 x64 C# 编译器，并校验 NuGet 下载的 CAD 依赖。打包使用已验证的 7-Zip 26.06 x64 组件、许可和对应源代码归档。
+安装 Windows SDK 和 .NET Framework 4.8，在项目目录运行 PowerShell。默认输出到 `release/0.5.5`，打包脚本生成 `release/UnifiedPeek_Windows_Portable.zip`，另在 `release/packages/0.5.5` 保存同一份 ZIP，不打包便携目录的配置和日志。构建脚本使用系统 x64 C# 编译器，并校验 NuGet 下载的 CAD 依赖。打包使用已验证的 7-Zip 26.06 x64 组件、许可和对应源代码归档。
 
 只编译和跑测试用第一条命令即可。要打出完整 ZIP，请先把本版本便携包中的 `tools\7-Zip` 原样放到仓库的同一位置，再运行第二条。脚本会核对工具、许可证和源码归档的哈希。后面的命令用于单独复测。
 
@@ -244,6 +266,10 @@
 .\obj\checks\UnifiedPeek.Checks.exe --update-tests
 .\obj\checks\UnifiedPeek.Checks.exe --migration-ui
 .\obj\checks\UnifiedPeek.Checks.exe --office-forms
+.\obj\checks\UnifiedPeek.Checks.exe --review-054
+.\obj\checks\UnifiedPeek.Checks.exe --network-preview-isolation
+.\obj\checks\UnifiedPeek.Checks.exe --cad-progress-smoke
+.\obj\checks\UnifiedPeek.Checks.exe --picker-controls
 .\obj\checks\UnifiedPeek.Checks.exe --cleanup-ui
 .\obj\checks\UnifiedPeek.Checks.exe --portable
 .\obj\checks\UnifiedPeek.Checks.exe --search-programs
@@ -258,6 +284,6 @@
 .\obj\checks\UnifiedPeek.Checks.exe --input-picker
 ```
 
-`--host` 需要没有独立版占用的测试环境。手动运行预览窗口测试时请保留可用的交互桌面。`--input-picker` 还需要标准「打开」对话框持续位于前台。硬件手感和真实笔坐标需要实机验证。
+`--review-054` 检查针对 0.5.4 审阅发现的问题。`--picker-controls` 会打开临时的文件选择窗口，不移动鼠标。`--host` 需要没有独立版占用的测试环境。手动运行预览窗口测试时请保留可用的交互桌面。`--input-picker` 还需要标准「打开」对话框持续位于前台。硬件手感和真实笔坐标需要实机验证。
 
 采用 MIT 许可。第三方许可见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)、[CAD-DEPENDENCIES.txt](CAD-DEPENDENCIES.txt) 和便携包的 `tools\7-Zip`。

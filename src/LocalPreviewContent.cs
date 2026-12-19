@@ -48,6 +48,7 @@ namespace TrackpadForceClick
         internal string SpeakerNotes;
         internal PowerPointPreviewState PowerPoint;
         internal WordPreviewState Word;
+        internal bool NeedsDesktopFont;
         internal KeyValuePair<string, string>[] Details;
         internal LocalArchiveItem[] Entries;
         internal string[][] Table;

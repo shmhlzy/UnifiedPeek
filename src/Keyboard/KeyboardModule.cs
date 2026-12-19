@@ -73,7 +73,7 @@ namespace KeyboardPeek
         private string Probe(Hotkey shortcut)
         {
             if (Listening) return hotkeys.Probe(shortcut);
-            using (var probe = new HotkeyWindow(delegate { }, delegate { })) return probe.Probe(shortcut);
+            using (var probe = new HotkeyWindow(delegate { }, delegate { }, observeScope: false)) return probe.Probe(shortcut);
         }
 
         internal PreviewSession CurrentPreview { get { return preview != null && !preview.IsClosed ? preview : null; } }

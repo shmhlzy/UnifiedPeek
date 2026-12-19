@@ -28,7 +28,7 @@ namespace TrackpadForceClick
             @"^(?<kind>[-dlh])\S{9}[+@.]?\s+\d+\s+-?\d+\s+-?\d+\s+(?<size>\d+)\s+\S+\s+\S+\s+\S+ (?<path>.+)$",
             RegexOptions.CultureInvariant);
 
-        private sealed class Entry
+        internal sealed class Entry
         {
             internal string Path;
             internal bool Directory;
@@ -90,7 +90,10 @@ namespace TrackpadForceClick
                 extension.Equals(".rar", StringComparison.OrdinalIgnoreCase);
             string tar = SystemTarPath();
             string sevenZip = prefersSevenZip || tar == null ? SevenZipPath() : null;
-            if (tar == null) complete = ReadWithSevenZip(path, entries, token, sevenZip);
+            bool desktop = LoginStartup.IsAdministrator;
+            Func<bool> viaSevenZip = () => desktop ? ReadDesktopListing(path, entries, token) :
+                ReadWithSevenZip(path, entries, token, sevenZip);
+            if (tar == null) complete = viaSevenZip();
             else
             {
                 Func<bool> viaTar = delegate {
@@ -98,10 +101,11 @@ namespace TrackpadForceClick
                     return RunListing(tar, "-tvf " + Preview.QuoteItemPath(path) + " --numeric-owner",
                         Encoding.GetEncoding((int)GetACP()), path, false, token, line => AddTarEntry(line, entries));
                 };
-                if (sevenZip != null)
-                    complete = ReadWithFallback(() => ReadWithSevenZip(path, entries, token, sevenZip), () => viaTar());
+                if (sevenZip != null || (desktop && prefersSevenZip))
+                    complete = ReadWithFallback(viaSevenZip, () => viaTar());
                 else if (prefersSevenZip) complete = viaTar();
                 else complete = ReadWithFallback(viaTar, delegate {
+                    if (desktop) return ReadDesktopListing(path, entries, token);
                     var fallback = SevenZipPath();
                     return fallback == null ? (bool?)null : ReadWithSevenZip(path, entries, token, fallback);
                 });
@@ -117,13 +121,54 @@ namespace TrackpadForceClick
             return complete;
         }
 
+        internal static bool ReadDesktopListing(string path, List<Entry> entries, CancellationToken token)
+        {
+            entries.Clear();
+            try
+            {
+                return DesktopPreviewWorker.Read(DesktopRead.SevenZip, path, TimeoutMs + 4000, token, reader => {
+                    bool complete = reader.ReadBoolean();
+                    int count = reader.ReadInt32();
+                    if (count < 0 || count > EntryLimit) throw new InvalidDataException();
+                    for (int i = 0; i < count; i++)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        string name = DesktopPreviewWorker.ReadText(reader, LineLimit * 4);
+                        bool folder = reader.ReadBoolean();
+                        long size = reader.ReadInt64();
+                        if (name.Length == 0 || name.Length > LineLimit || (!folder && size < 0))
+                            throw new InvalidDataException();
+                        entries.Add(new Entry { Path = name, Directory = folder, Size = size });
+                    }
+                    return complete;
+                });
+            }
+            catch (UnauthorizedAccessException ex) { throw new IOException("普通权限无法读取压缩包。", ex); }
+            catch (TimeoutException ex) { throw new IOException("普通权限读取压缩包超时。", ex); }
+        }
+
+        internal static void WriteDesktopListing(string path, BinaryWriter writer, CancellationToken token)
+        {
+            if (!Supports(Path.GetExtension(path))) throw new InvalidDataException();
+            var entries = new List<Entry>();
+            bool complete = ReadWithSevenZip(path, entries, token, SevenZipPath());
+            writer.Write(complete);
+            writer.Write(entries.Count);
+            foreach (var entry in entries)
+            {
+                DesktopPreviewWorker.WriteText(writer, entry.Path);
+                writer.Write(entry.Directory);
+                writer.Write(entry.Size);
+            }
+        }
+
         internal static bool ReadWithFallback(Func<bool> primary, Func<bool?> fallback)
         {
             try { return primary(); }
             catch (Exception error)
             {
                 if (error is LocalPreviewReadException ||
-                    !(error is IOException || error is InvalidDataException || error is Win32Exception)) throw;
+                    !(error is IOException || error is InvalidDataException || error is Win32Exception || error is DecoderFallbackException)) throw;
                 bool? result = fallback();
                 if (!result.HasValue) throw;
                 return result.Value;
@@ -133,7 +178,7 @@ namespace TrackpadForceClick
         private static bool HasEncryptedRar4Headers(string path)
         {
             // libarchive reuses its RAR4 diagnostic for encrypted payloads. Only the main header flag confirms this case.
-            using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            using (var file = PreviewNetwork.OpenRead(path,FileShare.Read | FileShare.Delete))
             using (var reader = new BinaryReader(file))
             {
                 foreach (byte value in Rar4Signature)
@@ -157,7 +202,7 @@ namespace TrackpadForceClick
         private static void CheckSevenZipHeader(string path)
         {
             // A download or copy may still be filling in the archive header and directory.
-            using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            using (var file = PreviewNetwork.OpenRead(path,FileShare.Read | FileShare.Delete))
             using (var reader = new BinaryReader(file))
             {
                 byte[] header = reader.ReadBytes(32);
@@ -203,7 +248,9 @@ namespace TrackpadForceClick
             if (separator != null)
             {
                 int index = path.IndexOf(separator, StringComparison.Ordinal);
-                if (index > 0) path = path.Substring(0, index);
+                // Ambiguous link names cannot be split losslessly from the textual listing.
+                if (index > 0 && path.IndexOf(separator,index+separator.Length,StringComparison.Ordinal)<0)
+                    path = path.Substring(0, index);
             }
             return Add(entries, new Entry { Path = path, Directory = kind == 'd', Size = size });
         }
@@ -295,8 +342,10 @@ namespace TrackpadForceClick
             using (var process = Process.Start(startup))
             {
                 if (process == null) throw new IOException("无法启动压缩包目录读取程序。");
+                using (PreviewNetwork.WatchProcess(process))
                 using (deadline.Token.Register(delegate { Stop(process); }))
                 {
+                    var elapsed=Stopwatch.StartNew();
                     deadline.CancelAfter(TimeoutMs);
                     Task<string> errors = null;
                     try
@@ -316,7 +365,8 @@ namespace TrackpadForceClick
                             return readLine(line);
                         }, deadline.Token);
                         if (!complete) Stop(process);
-                        if (!process.WaitForExit(TimeoutMs)) throw new TimeoutException("压缩包目录读取程序未退出。");
+                        deadline.Token.ThrowIfCancellationRequested();
+                        if (!process.WaitForExit((int)Math.Max(1,TimeoutMs-elapsed.ElapsedMilliseconds))) throw new TimeoutException("压缩包目录读取程序未退出。");
                         Task untilDeadline = Task.Delay(Timeout.Infinite, deadline.Token);
                         if (Task.WhenAny(errors, untilDeadline).GetAwaiter().GetResult() != errors)
                             deadline.Token.ThrowIfCancellationRequested();
@@ -343,8 +393,8 @@ namespace TrackpadForceClick
                         {
                             try
                             {
-                                if (!errors.Wait(1000))
-                                    errors.ContinueWith(failed => Debug.WriteLine(failed.Exception),
+                                if (!errors.Wait((int)Math.Max(0,Math.Min(1000,TimeoutMs-elapsed.ElapsedMilliseconds))))
+                                    errors.ContinueWith(failed => failed.Exception.Handle(error => true),
                                         CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
                             }
                             catch (AggregateException ex) { Debug.WriteLine(ex); }

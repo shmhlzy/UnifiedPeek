@@ -24,7 +24,7 @@ namespace TrackpadForceClick
             AutoScaleMode=AutoScaleMode.None; StartPosition=FormStartPosition.CenterParent; ShowInTaskbar=false;
             MaximizeBox=MinimizeBox=false;
             Font=font; ForeColor=SettingsTheme.Ink; BackColor=SettingsTheme.Canvas;
-            Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            Icon=SurfacePenPeek.AppIcon.Window;
             int u=font.Height;
             MinimumSize=new Size(Math.Min(area.Width,25*u),Math.Min(area.Height,19*u));
             ClientSize=new Size(Math.Min(area.Width-u*2,36*u),Math.Min(area.Height-u*4,24*u));
@@ -74,6 +74,7 @@ namespace TrackpadForceClick
         {
             if(busy)return;
             busy=true;EnableActions();
+            var icon=MessageBoxIcon.Information;
             try
             {
                 await LoginStartup.TransferAsync(review,desired);
@@ -82,13 +83,14 @@ namespace TrackpadForceClick
             }
             catch(Win32Exception e)
             {
+                if (e.NativeErrorCode!=LoginStartup.CancelledByUser) icon=MessageBoxIcon.Warning;
                 Result=e.NativeErrorCode==LoginStartup.CancelledByUser ? "已取消授权，启动登记保持不变。" : "启动登记更新失败。"+e.Message;
             }
-            catch(Exception e){ Result="启动登记更新失败。"+e.Message; }
+            catch(Exception e){ icon=MessageBoxIcon.Warning; Result="启动登记更新失败。"+e.Message; }
             finally {busy=false;}
             if(!IsDisposed)
             {
-                MessageBox.Show(this,Result,Text,MessageBoxButtons.OK,MessageBoxIcon.Information);
+                MessageBox.Show(this,Result,Text,MessageBoxButtons.OK,icon);
                 Close();
             }
         }

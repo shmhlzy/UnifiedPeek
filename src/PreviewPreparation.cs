@@ -19,6 +19,10 @@ namespace TrackpadForceClick
     internal static class SelectionWakeRetry
     {
         internal const int TimeoutMs = 2500;
+        internal static int Remaining(long used)
+        {
+            return used >= TimeoutMs ? 0 : TimeoutMs - (int)Math.Max(0, used);
+        }
         private static readonly int[] waits = { 18, 28, 42, 65, 90, 105 };
 
         internal static int Delay(SelectionIssue issue, int attempts, long elapsedMs)
@@ -137,6 +141,9 @@ namespace TrackpadForceClick
         internal readonly Func<PreviewTarget,bool> SameSource;
         private System.Threading.Timer delay;
         private volatile bool canceled, resolving;
+        private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
+        [ThreadStatic] private static CancellationToken current;
+        internal static CancellationToken ActiveToken { get { return current; } }
         private AutomationElement item;
         private PreviewTarget prefetchedTarget;
         private Thread prefetchedOn;
@@ -194,9 +201,8 @@ namespace TrackpadForceClick
             {
                 lock (gate)
                 {
-                    // A provider can outlive the selection deadline. Allow one
-                    // replacement STA while the original call is still blocked.
-                    bool replace = deep && retired == 0 && started != 0 &&
+                    // Keep a hard ceiling even if a provider never returns.
+                    bool replace = deep && retired < 2 && started != 0 &&
                         (Stopwatch.GetTimestamp() - started) * 1000 / Stopwatch.Frequency >= SelectionWakeRetry.TimeoutMs;
                     if (thread == null || replace)
                     {
@@ -258,7 +264,14 @@ namespace TrackpadForceClick
                         snapshot.HitImageBounds = prefetchedTarget.HitImageBounds;
                         snapshot.HitNameCellBounds = prefetchedTarget.HitNameCellBounds;
                     }
-                    path = readSelection(snapshot, usePrefetched ? item : null, out issue);
+                    var previous = current;
+                    current = lifetime.Token;
+                    try
+                    {
+                        current.ThrowIfCancellationRequested();
+                        path = readSelection(snapshot, usePrefetched ? item : null, out issue);
+                    }
+                    finally { current = previous; }
                     if (issue != SelectionIssue.None) item = null;
                 }
                 catch (ElementNotAvailableException) { item = null; issue = SelectionIssue.ProviderPending; }
@@ -282,6 +295,6 @@ namespace TrackpadForceClick
             if (timer != null) timer.Dispose();
         }
 
-        internal void Cancel() { canceled = true; StopDelay(); }
+        internal void Cancel() { canceled = true; StopDelay(); lifetime.Cancel(); }
     }
 }

@@ -188,7 +188,7 @@ namespace TrackpadForceClick
             generalStatus.Visible=!string.IsNullOrEmpty(generalStatus.Text);
             generalStatus.TextChanged+=delegate { generalStatus.Visible=!string.IsNullOrEmpty(generalStatus.Text); };
             overview.Plain(generalStatus);
-            about.Group(new DeviceLine(Symbol.Logo) { Text="UnifiedPeek", Description="Windows x64   ·   本地文件预览", State="0.5.4" });
+            about.Group(new DeviceLine(Symbol.Logo) { Text="UnifiedPeek", Description="Windows x64   ·   本地文件预览", State=typeof(SettingsWindow).Assembly.GetName().Version.ToString(3) });
             about.Section("使用预览");
             about.Group(Note("支持资源管理器、桌面、系统文件对话框和 Everything。其他兼容的搜索程序可在「常规设置与权限」中添加。"),
                 Note("键盘预览选中项，妙控板预览按下的位置，手写笔预览悬停位置。"),

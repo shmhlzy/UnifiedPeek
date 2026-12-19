@@ -16,9 +16,9 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("UnifiedPeek")]
 [assembly: AssemblyProduct("UnifiedPeek")]
 [assembly: AssemblyDescription("键盘、妙控板与手写笔文件预览")]
-[assembly: AssemblyVersion("0.5.4.0")]
-[assembly: AssemblyFileVersion("0.5.4.0")]
-[assembly: AssemblyInformationalVersion("0.5.4")]
+[assembly: AssemblyVersion("0.5.5.0")]
+[assembly: AssemblyFileVersion("0.5.5.0")]
+[assembly: AssemblyInformationalVersion("0.5.5")]
 
 namespace TrackpadForceClick
 {
@@ -53,6 +53,8 @@ namespace TrackpadForceClick
                 }
             }
             if (UpdateRunner.Handle(args)) return;
+            if (DesktopPreviewWorker.RunIfRequested(args)) return;
+            if (MetafilePreviewWorker.RunIfRequested(args)) return;
             if (LocalPreviewPdf.RunWorkerIfRequested(args)) return;
             if (LocalPreviewDwg.RunWorkerIfRequested(args)) return;
             if (Haptics.RunHelperIfRequested(args)) return;
@@ -239,9 +241,9 @@ namespace TrackpadForceClick
             try
             {
                 VerifySettingsPath(path);
-                using (var input = File.OpenRead(path))
+                using (var input = SurfacePenPeek.SettingsFile.ReadBounded(path,maxBytes))
                 {
-                    if (input.Length == 0 || input.Length > maxBytes) return null;
+                    if (input == null || input.Length == 0) return null;
                     Preferences p;
                     using (var reader = XmlReader.Create(input, new XmlReaderSettings {
                         DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = maxBytes
@@ -501,7 +503,7 @@ namespace TrackpadForceClick
                 }
                 string peekPath = Preview.PeekPath();
                 if (peekPath == null) { Report("可使用内置文件预览。需要更多格式时可安装并启用 PowerToys Peek。"); return; }
-                WarmPeek.Prepare(peekPath);
+                if (SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty) WarmPeek.Prepare(peekPath);
             }
             Report("可以在此按压观察数值。关闭设置窗口后，程序会继续在托盘运行。");
         }
@@ -525,7 +527,9 @@ namespace TrackpadForceClick
             {
                 appliedStartup = LoginStartup.Read();
                 var saved = PortableData.LoadStartup(PortableData.Startup);
-                if (saved != null && saved.Logon && !appliedStartup.Logon)
+                if (saved == null && File.Exists(PortableData.Startup))
+                    generalStatus.Text = "启动偏好文件 config\\startup.txt 格式无效。已忽略，重新设置启动选项后可修复。";
+                else if (saved != null && saved.Logon && !appliedStartup.Logon)
                     generalStatus.Text = "登录启动未指向当前便携包，请检查旧版启动项。";
             }
             catch (Exception e) { appliedStartup = null; generalStatus.Text = status.Text = "无法读取启动设置：" + e.Message; }
@@ -616,7 +620,7 @@ namespace TrackpadForceClick
                 return;
             }
             status.Text = message;
-            if (message.Contains("启动") || message.Contains("设置保存失败") || message.Contains("日志") || message.Contains("授权") || message.Contains("更新窗口"))
+            if (message.Contains("启动") || message.Contains("设置保存失败") || message.Contains("日志") || message.Contains("授权") || message.Contains("更新"))
                 generalStatus.Text = message;
         }
         private bool driverMissing, driverReadError;
@@ -1055,7 +1059,7 @@ namespace TrackpadForceClick
             pickerForegroundHandler = null;
             SystemEvents.PowerModeChanged -= OnPowerChange;
             SystemEvents.SessionSwitch -= OnSwitch;
-            ShutdownInputs(); pressHistory.Flush(); PeekImageWindow.Shutdown(); refresh.Stop(); tray.Visible = false;
+            ShutdownInputs(); pressHistory.Flush(true); PeekImageWindow.Shutdown(); refresh.Stop(); tray.Visible = false;
             haptics.Dispose(); tray.Dispose(); saveTimer.Dispose(); refresh.Dispose(); activationRetry.Dispose(); contactWatch.Dispose();
             base.OnFormClosing(e);
         }

@@ -318,10 +318,11 @@ namespace SurfacePenPeek
                 "an available archive helper can supply a listing after a tool failure");
             if (!PreviewToolPolicy.CanLaunchThirdParty)
             {
-                Expect(LocalPreviewSevenZip.SevenZipPath() == null && Preview.PeekPath() == null,
-                    "elevated builds omit optional third-party executables");
+                Expect(LocalPreviewSevenZip.SevenZipPath() == null,
+                    "the elevated process does not directly launch 7-Zip");
                 var compatibility = CompatibilityChecks.Run(CancellationToken.None);
-                Expect(compatibility.SevenZip.State == ComponentState.Restricted && compatibility.Peek.State == ComponentState.Restricted,
+                Expect(compatibility.SevenZip.State != ComponentState.Restricted && compatibility.Dwg.State != ComponentState.Restricted &&
+                    compatibility.Peek.State != ComponentState.Restricted,
                     "compatibility check follows the elevated process policy");
             }
         }
