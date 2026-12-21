@@ -48,6 +48,7 @@ namespace TrackpadForceClick
         // be the very row the user pressed. Never use it to prove uniqueness.
         internal bool? Matches(string path)
         {
+            PreviewNetwork.CheckSelectionCancellation();
             var file = PreviewFileAvailability.Read(path);
             if (!file.HasMetadata) return null;
             if (size != null)
@@ -65,6 +66,7 @@ namespace TrackpadForceClick
             if (created != null && !SameMinute(created, file.CreationTime)) return false;
             if (folder != null)
             {
+                PreviewNetwork.CheckSelectionCancellation();
                 string parent = Path.GetDirectoryName(path);
                 if (parent == null) return null;
                 if (string.Equals(folder, Path.GetFileName(parent), StringComparison.OrdinalIgnoreCase)) return true;
@@ -185,6 +187,7 @@ namespace TrackpadForceClick
             ShellPreviewItem match = null;
             foreach (string path in paths)
             {
+                PreviewNetwork.CheckSelectionCancellation();
                 string parent = Path.GetDirectoryName(path);
                 if (parent == null || !inScope(parent)) continue;
                 if (!PickerSearchSelection.CanEnumeratePath(parent, directory =>
@@ -194,6 +197,7 @@ namespace TrackpadForceClick
                 if (!agrees.HasValue) return null;
                 if (!agrees.Value) continue;
                 SelectionIssue ignored;
+                PreviewNetwork.CheckSelectionCancellation();
                 var item = CommonPickerSelection.FindExactItem(path, rowName, nameColumn, out ignored);
                 if (item == null) return null;
                 if (match != null && !string.Equals(match.FilePath, item.FilePath, StringComparison.Ordinal))

@@ -50,38 +50,12 @@ namespace TrackpadForceClick
         {
             var pdf = CheckPdf();
             var tar = Check(LocalPreviewSevenZip.SystemTarPath, "--version", token);
-            if (!PreviewToolPolicy.CanLaunchThirdParty)
-            {
-                return new CompatibilityReport(tar, CheckDesktopSevenZip(token),
-                    Check(Preview.PeekPath, null, token), pdf, CheckDwg());
-            }
-            var sevenZip = Check(LocalPreviewSevenZip.SevenZipPath, "i", token);
+            bool invalid;
+            string path=LocalPreviewSevenZip.LocateSevenZip(Path.GetDirectoryName(typeof(CompatibilityChecks).Assembly.Location),out invalid);
+            var sevenZip=invalid ? Failed(null,LocalPreviewSevenZip.Repair) : Check(()=>path,"i",token);
             var peek = Check(Preview.PeekPath, null, token);
             token.ThrowIfCancellationRequested();
             return new CompatibilityReport(tar, sevenZip, peek, pdf, CheckDwg());
-        }
-
-        internal static ComponentCheck CheckDesktopSevenZip(CancellationToken token)
-        {
-            try
-            {
-                return DesktopPreviewWorker.Read(DesktopRead.CheckSevenZip, null, 6000, token, reader => {
-                    var state = (ComponentState)reader.ReadByte();
-                    if (!Enum.IsDefined(typeof(ComponentState), state)) throw new InvalidDataException();
-                    return new ComponentCheck(state, DesktopPreviewWorker.ReadText(reader, 100000),
-                        DesktopPreviewWorker.ReadText(reader, 8192));
-                });
-            }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex) { return Failed(null, "无法通过普通权限进程验证 7-Zip。" + ex.Message); }
-        }
-
-        internal static void WriteDesktopSevenZip(BinaryWriter writer, CancellationToken token)
-        {
-            var result = Check(LocalPreviewSevenZip.SevenZipPath, "i", token);
-            writer.Write((byte)result.State);
-            DesktopPreviewWorker.WriteText(writer, result.Path);
-            DesktopPreviewWorker.WriteText(writer, result.Detail);
         }
 
         private static ComponentCheck CheckPdf()
@@ -129,7 +103,7 @@ namespace TrackpadForceClick
         private static ComponentCheck VerifyExecutable(string path, string arguments, CancellationToken token)
         {
             var startup = new ProcessStartInfo(path, arguments) {
-                WorkingDirectory = Path.GetDirectoryName(path),
+                WorkingDirectory = Environment.SystemDirectory,
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 WindowStyle = ProcessWindowStyle.Hidden,

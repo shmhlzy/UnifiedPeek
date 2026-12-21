@@ -72,6 +72,7 @@ namespace TrackpadForceClick
                 PickerControls controls = GetControls(target, out fresh, allowWideSearch: false);
                 return ReadLocation(controls, fresh, out ignored);
             }
+            catch (UnauthorizedAccessException) { currentPicker = null; }
             catch (ElementNotAvailableException) { currentPicker = null; }
             catch (InvalidOperationException) { currentPicker = null; }
             catch (COMException) { currentPicker = null; }
@@ -128,7 +129,13 @@ namespace TrackpadForceClick
             }
             catch (ElementNotAvailableException) { currentPicker = null; issue = SelectionIssue.ViewPending; return null; }
             catch (InvalidOperationException) { currentPicker = null; issue = SelectionIssue.ViewPending; return null; }
-            catch (COMException) { currentPicker = null; issue = SelectionIssue.ViewPending; return null; }
+            catch (UnauthorizedAccessException) { currentPicker=null; issue=SelectionIssue.PickerAccessDenied; return null; }
+            catch (COMException e)
+            {
+                currentPicker=null;
+                issue=e.ErrorCode==unchecked((int)0x80070005) ? SelectionIssue.PickerAccessDenied : SelectionIssue.ViewPending;
+                return null;
+            }
         }
 
         private static bool IsSameRow(PreviewTarget target, PickerControls controls, AutomationElement hit, string name, bool checkParent)
@@ -288,7 +295,7 @@ namespace TrackpadForceClick
                 if (controls.Navigation == null)
                 {
                     var dialog = AutomationElement.FromHandle(controls.Dialog);
-                    if (dialog != null) controls.Navigation = dialog.FindFirst(TreeScope.Descendants, PickerNavigationTree);
+                    if (dialog != null) controls.Navigation = BoundedAutomation.First(dialog, PickerNavigationTree);
                 }
             }
             return controls.Navigation == null ? null : SelectedNavigationItem(controls.Navigation);
@@ -403,10 +410,9 @@ namespace TrackpadForceClick
         private static IList<PickerCloudEntry> ReadCloudRows(AutomationElement view)
         {
             if (view == null) return null;
-            var header = view.FindFirst(TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Header));
-            if (header == null || header.FindFirst(TreeScope.Descendants, CloudStatusColumn) == null ||
-                header.FindFirst(TreeScope.Descendants, ModifiedColumn) == null) return null;
+            var header = BoundedAutomation.First(view, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Header));
+            if (header == null || BoundedAutomation.First(header, CloudStatusColumn) == null ||
+                BoundedAutomation.First(header, ModifiedColumn) == null) return null;
 
             var request = new CacheRequest();
             request.Add(AutomationElement.NameProperty);
@@ -416,12 +422,15 @@ namespace TrackpadForceClick
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var modifiedRequest = new CacheRequest();
             modifiedRequest.Add(ValuePattern.ValueProperty);
+            var scan=Stopwatch.StartNew();
             foreach (AutomationElement row in rows)
             {
+                PreviewNetwork.CheckSelectionCancellation();
+                if (scan.ElapsedMilliseconds>=EnumerationBudgetMs) return null;
                 string name = row.Cached.Name;
                 if (String.IsNullOrWhiteSpace(name) || names.Contains(name)) continue;
                 AutomationElement cell;
-                using (modifiedRequest.Activate()) cell = row.FindFirst(TreeScope.Descendants, ModifiedColumn);
+                using (modifiedRequest.Activate()) cell = BoundedAutomation.First(row, ModifiedColumn);
                 if (cell == null) continue;
                 string displayed = cell.GetCachedPropertyValue(ValuePattern.ValueProperty, true) as string;
                 DateTime modified;
@@ -516,6 +525,7 @@ namespace TrackpadForceClick
                 issue = result.Item2;
                 return result.Item1;
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 issue = NetworkSelectionIssue(PreviewNetwork.Issue(ex));
@@ -734,7 +744,11 @@ namespace TrackpadForceClick
                     }
                     finally { Release(child); }
                 }
-                if (elapsed.ElapsedMilliseconds >= EnumerationBudgetMs) return null;
+                if (elapsed.ElapsedMilliseconds >= EnumerationBudgetMs)
+                {
+                    if (PreviewNetwork.IsReading) issue=SelectionIssue.NetworkTimeout;
+                    return null;
+                }
                 return Materialize(foundName, foundPath, out issue);
             }
             finally

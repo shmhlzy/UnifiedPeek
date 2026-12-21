@@ -28,6 +28,13 @@ namespace TrackpadForceClick
         [DllImport("kernel32.dll",SetLastError=true)]
         private static extern bool AssignProcessToJobObject(SafeFileHandle job, IntPtr process);
 
+        internal static bool ReadGate(System.IO.Stream input)
+        {
+            int first=input.ReadByte();
+            if (first==0xef && input.ReadByte()==0xbb && input.ReadByte()==0xbf) first=input.ReadByte();
+            return first==1;
+        }
+
         internal static SafeFileHandle Attach(Process worker,int megabytes,bool killOnClose)
         {
             const uint memory=0x100, kill=0x2000, noErrorDialog=0x400;

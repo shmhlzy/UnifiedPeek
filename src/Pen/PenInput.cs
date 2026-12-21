@@ -38,7 +38,7 @@ namespace SurfacePenPeek
 
     // Uses a hidden window on the tray message loop. Windows continues to route
     // the pen normally while the tray receives a separate copy of its HID reports.
-    internal sealed class PenInput : NativeWindow, IDisposable
+    internal sealed partial class PenInput : NativeWindow, IDisposable
     {
         private const ushort DesktopPage = 1, DigitizerPage = 0x0d, IntegratedPen = 2;
         private const uint Remove = 1, InputSink = 0x100, DeviceNotify = 0x2000;
@@ -138,7 +138,8 @@ namespace SurfacePenPeek
                         break;
                     case InputDeviceChange:
                         if (active == message.LParam) EndRange();
-                        if (message.WParam.ToInt32()==2) coordinateDevices.Remove(message.LParam);
+                        if (disposed) return;
+                        if (message.WParam.ToInt64()==2) coordinateDevices.Remove(message.LParam);
                         devices.Remove(message.LParam);
                         RefreshDeviceAvailability();
                         break;
@@ -221,6 +222,7 @@ namespace SurfacePenPeek
 
             for (int i = 0; i < reportCount; i++)
             {
+                if (disposed) break;
                 PenSample sample;
                 bool hasRawPosition, parseFailed;
                 if (digitizer.Read(buffer, start + i * digitizer.ReportLength, out sample, out hasRawPosition, out parseFailed))
@@ -249,6 +251,7 @@ namespace SurfacePenPeek
                 return;
             }
             if (active != IntPtr.Zero && active != handle) EndRange();
+            if (disposed) return;
 
             if (sample.HasPosition) coordinateDevices.Add(handle);
             digitizer.SeenInRange = true;
@@ -260,6 +263,7 @@ namespace SurfacePenPeek
             else if (hasRawPosition) Report(MappingStatus(digitizer));
             else Report(WaitingForCoordinates);
 
+            if (disposed) return;
             bool changed = active == IntPtr.Zero || last.HasPosition != sample.HasPosition ||
                 last.InContact != sample.InContact || last.ButtonOrEraser != sample.ButtonOrEraser ||
                 (sample.HasPosition && last.Position != sample.Position);
@@ -291,7 +295,7 @@ namespace SurfacePenPeek
             compatibilityDiagnostic = string.Empty;
             if (reset != null) reset(keepRetained);
             else if (wasInRange) receive(last);
-            if (registered) ReportDeviceAvailability();
+            if (registered && !disposed) ReportDeviceAvailability();
         }
 
         internal static bool DeviceRetryDue(int now, int attemptedAt)
@@ -324,7 +328,7 @@ namespace SurfacePenPeek
 
         private void Report(string message)
         {
-            if (status == null || message == lastStatus) return;
+            if (disposed || status == null || message == lastStatus) return;
             lastStatus = message;
             status(message);
         }

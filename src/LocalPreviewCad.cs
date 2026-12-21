@@ -244,6 +244,7 @@ namespace TrackpadForceClick
                     if (decoder.Frames.Count == 0) return null;
                     BitmapSource source = decoder.Frames[0];
                     var size = new PixelSize(source.PixelWidth, source.PixelHeight);
+                    if (!PreviewRaster.WithinSourceBudget(size.Width,size.Height,source.Format.BitsPerPixel,decoder is JpegBitmapDecoder)) return null;
                     if (!PeekImagePreviewer.WithinDecodeBudget(size) || (long)size.Width * size.Height > 32000000) return null;
                     original = size;
                     PixelSize fitted = Fit(size.Width, size.Height, limit);
@@ -260,6 +261,7 @@ namespace TrackpadForceClick
             catch (ArgumentException) { return null; }
             catch (FormatException) { return null; }
             catch (System.Runtime.InteropServices.COMException) { return null; }
+            catch (InvalidOperationException) { return null; }
         }
 
         internal static PixelSize Fit(double width, double height, PixelSize limit)

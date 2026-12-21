@@ -48,7 +48,6 @@ namespace TrackpadForceClick
         internal string SpeakerNotes;
         internal PowerPointPreviewState PowerPoint;
         internal WordPreviewState Word;
-        internal bool NeedsDesktopFont;
         internal KeyValuePair<string, string>[] Details;
         internal LocalArchiveItem[] Entries;
         internal string[][] Table;
@@ -367,8 +366,11 @@ namespace TrackpadForceClick
                 if (string.Equals(Path.GetExtension(path), ".zip", StringComparison.OrdinalIgnoreCase))
                     return ReadZip(path, token);
                 var summary = new ArchiveSummary();
-                bool complete = LocalPreviewSevenZip.Read(path, token, summary.AddEntry);
-                return summary.ToContent(path, new FileInfo(path).Length, complete);
+                bool rejected;
+                bool complete = LocalPreviewSevenZip.Read(path,token,summary.AddEntry,out rejected);
+                var result=summary.ToContent(path,new FileInfo(path).Length,complete);
+                if (rejected) result.Summary="已用系统 tar · "+LocalPreviewSevenZip.Repair+" · "+result.Summary;
+                return result;
             }
             catch (LocalPreviewReadException ex) { return ReadFallbackDetails(path, token, ex.Issue); }
             catch (IOException) { if (PreviewNetwork.IsReading) throw; return ReadFallbackDetails(path, token); }
@@ -391,6 +393,7 @@ namespace TrackpadForceClick
             catch (IOException) { if (PreviewNetwork.IsReading) throw; return ReadFallbackDetails(path, token); }
             catch (InvalidDataException) { return ReadFallbackDetails(path, token); }
             catch (System.Xml.XmlException) { return ReadFallbackDetails(path, token); }
+            catch (TimeoutException) { token.ThrowIfCancellationRequested(); if (PreviewNetwork.IsReading) throw; return ReadFallbackDetails(path, token); }
         }
 
         internal static LocalPreviewContent ReadFallbackDetails(string path, CancellationToken token,
@@ -566,12 +569,23 @@ namespace TrackpadForceClick
             ReadExactly(file, tail, token);
             for (int i = tail.Length - 22; i >= 0; i--)
             {
-                if (UInt32At(tail, i) != 0x06054B50 || i + 22 + UInt16At(tail, i + 20) != tail.Length) continue;
+                if (UInt32At(tail, i) != 0x06054B50) continue;
+                // ZipArchive selects the last candidate. Never validate an earlier
+                // directory when the record it will select has a bad comment length.
+                if (i + 22 + UInt16At(tail,i+20)!=tail.Length)
+                    throw new InvalidDataException("ZIP 目录结束记录与注释长度不匹配。");
                 int disk = UInt16At(tail, i + 4), directoryDisk = UInt16At(tail, i + 6);
                 int diskCount = UInt16At(tail, i + 8), count = UInt16At(tail, i + 10);
                 uint size = UInt32At(tail, i + 12), offset = UInt32At(tail, i + 16);
                 if (count == 0xFFFF || diskCount == 0xFFFF || size == uint.MaxValue || offset == uint.MaxValue)
-                    return ReadZip64Directory(file, tailPosition + i, token);
+                {
+                    var large=ReadZip64Directory(file,tailPosition+i,token);
+                    if ((disk!=0 && disk!=0xffff) || (directoryDisk!=0 && directoryDisk!=0xffff) ||
+                        (count!=0xffff && (ulong)count!=large.Count) || (diskCount!=0xffff && (ulong)diskCount!=large.Count) ||
+                        (size!=uint.MaxValue && size!=large.Bytes) || (offset!=uint.MaxValue && offset!=large.Offset))
+                        throw new InvalidDataException("ZIP 与 ZIP64 目录信息不一致。");
+                    return large;
+                }
                 if (disk != 0 || directoryDisk != 0 || diskCount != count)
                     throw new InvalidDataException("此预览暂不支持分卷 ZIP。");
                 if ((ulong)offset + size > (ulong)(tailPosition + i))
@@ -594,7 +608,7 @@ namespace TrackpadForceClick
             var header = new byte[56];
             file.Position = (long)position;
             ReadExactly(file, header, token);
-            if (UInt32At(header, 0) != 0x06064B50 || UInt64At(header, 4) < 44 ||
+            if (UInt32At(header, 0) != 0x06064B50 || UInt64At(header, 4) < 44 || UInt64At(header,4)!=(ulong)(end-32)-position ||
                 UInt32At(header, 16) != 0 || UInt32At(header, 20) != 0 ||
                 UInt64At(header, 24) != UInt64At(header, 32))
                 throw new InvalidDataException("ZIP64 目录无效或属于分卷压缩包。");

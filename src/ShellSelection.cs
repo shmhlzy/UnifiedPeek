@@ -164,8 +164,7 @@ namespace TrackpadForceClick
             {
                 if (!selectionContainer.TryGetCurrentPattern(SelectionPattern.Pattern, out selection))
                 {
-                    selectionContainer = root.FindFirst(TreeScope.Descendants,
-                        new PropertyCondition(AutomationElement.IsSelectionPatternAvailableProperty, true));
+                    selectionContainer = BoundedAutomation.First(root, new PropertyCondition(AutomationElement.IsSelectionPatternAvailableProperty, true));
                     if (selectionContainer == null || !selectionContainer.TryGetCurrentPattern(SelectionPattern.Pattern, out selection))
                         return null;
                 }
@@ -575,7 +574,7 @@ namespace TrackpadForceClick
 
         internal static string ColumnValue(AutomationElement item, string property)
         {
-            var cell = item.FindFirst(TreeScope.Descendants,new PropertyCondition(
+            var cell = BoundedAutomation.First(item, new PropertyCondition(
                 AutomationElement.AutomationIdProperty,property));
             if (cell == null) return null;
             // The cell's Name can be the localized column caption ("名称").
@@ -587,7 +586,7 @@ namespace TrackpadForceClick
                 return string.IsNullOrWhiteSpace(value) ? null : value;
             }
             if (cell.Current.ControlType == ControlType.Text) return cell.Current.Name;
-            var text = cell.FindFirst(TreeScope.Descendants,new PropertyCondition(
+            var text = BoundedAutomation.First(cell, new PropertyCondition(
                 AutomationElement.ControlTypeProperty,ControlType.Text));
             return text == null ? null : text.Current.Name;
         }
@@ -1088,20 +1087,11 @@ namespace TrackpadForceClick
             [PreserveSig] int GetItemObject(uint item,ref Guid iid,[MarshalAs(UnmanagedType.IDispatch)] out object view);
         }
 
+#if CHECKS
         // Explorer fallback. The receiving process independently verifies its account and privilege.
         internal static void OpenUpdateWindow(string session,int owner)
         {
             OpenDesktopHelper(StandardUpdateLauncher.Arguments(session,owner),1);
-        }
-
-        internal static void OpenDesktopPreview(string session)
-        {
-            OpenDesktopHelper(DesktopPreviewWorker.Arguments(session), 0);
-        }
-
-        internal static void OpenMetafileWorker(string session)
-        {
-            OpenDesktopHelper(MetafilePreviewWorker.Arguments(session),0);
         }
 
         private static void OpenDesktopHelper(string args,int show)
@@ -1133,6 +1123,7 @@ namespace TrackpadForceClick
             }
         }
 
+#endif
         [ComImport,Guid("000214E2-0000-0000-C000-000000000046"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
         private interface IShellBrowser
         {

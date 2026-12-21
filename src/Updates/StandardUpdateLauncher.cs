@@ -22,6 +22,7 @@ namespace TrackpadForceClick
                 args[2]==sid && int.TryParse(args[3],NumberStyles.None,CultureInfo.InvariantCulture,out owner) && owner>=0;
         }
 
+#if CHECKS
         internal static void Open(string session,bool standalone=false)
         {
             string executable=PortableData.Executable;
@@ -29,5 +30,6 @@ namespace TrackpadForceClick
             if(!File.Exists(executable))throw new FileNotFoundException("找不到原便携包中的程序。");
             ShellSelection.OpenUpdateWindow(session,standalone ? 0 : UpdateRunner.Pid);
         }
+#endif
     }
 }

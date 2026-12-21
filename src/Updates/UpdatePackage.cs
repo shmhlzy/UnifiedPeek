@@ -98,6 +98,7 @@ namespace TrackpadForceClick
             {
                 if (stream.Length>MaxArchive || Hash(stream)!=hash) throw new InvalidDataException("安装包 SHA-256 不匹配。");
                 stream.Position=0;
+                LocalPreviewContent.ValidateOfficeZip(stream,token);
                 using (var archive=new ZipArchive(stream,ZipArchiveMode.Read))
                 {
                     if (archive.Entries.Count!=Files.Length) throw new InvalidDataException(

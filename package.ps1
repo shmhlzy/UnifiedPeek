@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 
 $release = Join-Path $PSScriptRoot 'release'
-$folder = Join-Path $release '0.5.5'
+$folder = Join-Path $release '0.6.0'
 $archiveTools = Join-Path $PSScriptRoot 'tools\7-Zip'
 $digests = @{}
 foreach ($line in (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'assets\7zip-26.06.sha256'))) {
@@ -53,4 +53,6 @@ Move-Item -LiteralPath $pending -Destination $destination -Force
 Write-Output "Verified $($entries.Count) files: $destination"
 Get-FileHash -LiteralPath $destination -Algorithm SHA256 | Format-List
 
-Copy-Item -LiteralPath $destination -Destination (Join-Path $release 'UnifiedPeek_Windows_Portable.zip') -Force
+if ($version -notmatch '-') {
+    Copy-Item -LiteralPath $destination -Destination (Join-Path $release 'UnifiedPeek_Windows_Portable.zip') -Force
+}

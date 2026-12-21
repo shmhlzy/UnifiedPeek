@@ -10,7 +10,7 @@ namespace TrackpadForceClick
     {
         private readonly StartupMigration review;
         private readonly CheckBox logon=new CheckBox { Text="登录后自动启动",AutoSize=true };
-        private readonly CheckBox admin=new CheckBox { Text="以管理员身份启动",AutoSize=true };
+        private readonly CheckBox admin=new CheckBox { Text="仅提升妙控板按压识别与振动权限",AutoSize=true };
         private readonly SoftButton migrate=new SoftButton { Text="迁移到当前包",Primary=true,Name="MigrateStartup" };
         private readonly SoftButton remove=new SoftButton { Text="只移除旧登记",Destructive=true,Name="RemoveOldStartup" };
         private readonly SoftButton cancel=new SoftButton { Text="取消",DialogResult=DialogResult.Cancel };
@@ -79,7 +79,7 @@ namespace TrackpadForceClick
             {
                 await LoginStartup.TransferAsync(review,desired);
                 Result=desired==null ? "已移除旧版启动登记，旧文件和其他应用未改动。" :
-                    "已迁移并核对启动设置。管理员权限将在下次启动时生效。";
+                    "已迁移并核对启动设置。文件预览始终使用普通权限。";
             }
             catch(Win32Exception e)
             {
@@ -116,31 +116,42 @@ namespace TrackpadForceClick
         private readonly SoftButton priorStartup=new SoftButton { Text="处理旧版启动项…",Name="ReviewOldStartup" };
         private readonly Label transferNotice=SettingsTheme.Note("");
         private int reviewGeneration;
+        private bool updatingStartup;
+
+        private bool BeginStartupChange()
+        {
+            if (updatingStartup || layoutOnly || exit || IsDisposed || Disposing) return false;
+            updatingStartup=true; ++reviewGeneration;
+            priorStartup.Enabled=cleanupStartup.Enabled=startup.Enabled=startAsAdministrator.Enabled=false;
+            return true;
+        }
+
+        private void EndStartupChange()
+        {
+            updatingStartup=false;
+            if (exit || IsDisposed || Disposing) return;
+            priorStartup.Enabled=cleanupStartup.Enabled=true;
+            SyncStartupOptions();
+            DetectOldStartup();
+        }
 
         private async void DetectOldStartup()
         {
-            if(layoutOnly || exit || !Visible)return;
+            if(updatingStartup || layoutOnly || exit || !Visible)return;
             int generation=++reviewGeneration;
             var review=await Task.Run(()=>LoginStartup.ReviewMigration());
-            if(generation!=reviewGeneration || IsDisposed || Disposing || exit)return;
+            if(updatingStartup || generation!=reviewGeneration || IsDisposed || Disposing || exit)return;
             transferNotice.Text=review.Blocked ?? (review.Found ?
                 "旧版 UnifiedPeek 仍有启动登记。请点「处理旧版启动项」迁移到当前包，或只移除旧登记。" : review.PermissionNotice());
             transferNotice.Visible=transferNotice.Text.Length>0;
-            if(review.Found && review.Blocked==null)
-            {
-                appliedStartup=review.Remaining();
-                SyncStartupOptions();
-                priorStartup.Primary=true;
-            }
-            else priorStartup.Primary=false;
+            // A background inventory must never change the active grant.
+            priorStartup.Primary=review.Found && review.Blocked==null;
             priorStartup.Invalidate();
         }
 
         private async void OpenOldStartup()
         {
-            if(layoutOnly || exit)return;
-            ++reviewGeneration;
-            priorStartup.Enabled=cleanupStartup.Enabled=startup.Enabled=startAsAdministrator.Enabled=false;
+            if (!BeginStartupChange()) return;
             try
             {
                 var review=await Task.Run(()=>LoginStartup.ReviewMigration());
@@ -149,15 +160,7 @@ namespace TrackpadForceClick
                 ReadStartup();
                 if(result!=null)Report(result);
             }
-            finally
-            {
-                if(!IsDisposed && !Disposing)
-                {
-                    priorStartup.Enabled=cleanupStartup.Enabled=true;
-                    SyncStartupOptions();
-                    DetectOldStartup();
-                }
-            }
+            finally { EndStartupChange(); }
         }
     }
 }

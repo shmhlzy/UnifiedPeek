@@ -12,10 +12,12 @@ $service.Connect()
 $package = Join-Path $PSScriptRoot 'Folder with spaces & data\UnifiedPeek.exe'
 foreach ($kind in [Enum]::GetValues($kindType)) {
     $task = $service.NewTask(0)
-    $xml = $build.Invoke($null, @($sid.PSObject.BaseObject,$assembly.Location.PSObject.BaseObject,$kind.PSObject.BaseObject,$package.PSObject.BaseObject))
+    $exe = if ($kind.ToString() -eq 'Manual') { Join-Path (Split-Path $assembly.Location) 'UnifiedPeek.Trackpad.exe' } else { $assembly.Location }
+    $xml = $build.Invoke($null, @($sid.PSObject.BaseObject,$exe.PSObject.BaseObject,$kind.PSObject.BaseObject,$package.PSObject.BaseObject))
     $task.XmlText = $xml
     $decoded = $read.Invoke($null, @($task.XmlText.PSObject.BaseObject))
     if ($decoded -cne $package) { throw "Package path lost: $kind" }
-    if ($task.Actions.Item(1).Path -cne $assembly.Location) { throw "Unexpected action: $kind" }
+    if ($task.Actions.Item(1).Path -cne $exe) { throw "Unexpected action: $kind" }
+    if ($kind.ToString() -eq 'Manual' -and ($task.Triggers.Count -ne 0 -or $task.Actions.Item(1).Arguments -cnotmatch '^--trackpad-input [A-F0-9]{64}$')) { throw 'Unexpected trackpad action' }
     Write-Output "Task Scheduler accepted $kind XML and preserved the package path."
 }

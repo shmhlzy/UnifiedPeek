@@ -68,7 +68,7 @@ namespace TrackpadForceClick
             remove.Click += delegate {
                 if (working || review == null || !review.CanRemove) return;
                 string prompt = "确认移除当前便携包的所列项目？\n\n" + PortableData.Executable +
-                    "\n\n以后需要自启或管理员启动时，可以在本包中重新开启。";
+                    "\n\n以后需要自启或妙控板助手授权时，可以在本包中重新开启。";
                 if (MessageBox.Show(this,prompt,Text,MessageBoxButtons.YesNo,MessageBoxIcon.Warning,
                     MessageBoxDefaultButton.Button2) == DialogResult.Yes) Check(true);
             };
@@ -112,6 +112,8 @@ namespace TrackpadForceClick
             Check(false);
         }
 
+        internal Func<Task> BeforeRemoval { get; set; }
+
         private void Check(bool apply)
         {
             if (working) return;
@@ -126,7 +128,11 @@ namespace TrackpadForceClick
             string error = null;
             if (apply)
             {
-                try { await LoginStartup.RemoveAsync(review); }
+                try
+                {
+                    if (BeforeRemoval!=null) await BeforeRemoval();
+                    await LoginStartup.RemoveAsync(review);
+                }
                 catch (Win32Exception e) { error = e.NativeErrorCode == LoginStartup.CancelledByUser ?
                     "已取消授权，未移除任何项目。" : e.Message; }
                 catch (Exception e) { error = e.Message; }

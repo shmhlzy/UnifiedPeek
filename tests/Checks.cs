@@ -291,18 +291,31 @@ namespace TrackpadForceClick
         [STAThread]
         private static int Main(string[] args)
         {
-            if (args.Length == 1 && (args[0] == "--admin-peek-checks" || args[0] == "--desktop-peek-checks"))
-                return LocalPreviewChecks.RunDesktopPeek(args[0] == "--admin-peek-checks");
-            if (args.Length == 2 && args[0] == "--prepare-desktop-previews")
-                return LocalPreviewChecks.PrepareDesktopPreviews(args[1]);
-            if (args.Length == 1 && (args[0] == "--desktop-preview-checks" || args[0] == "--admin-preview-checks"))
-                return LocalPreviewChecks.CheckDesktopPreviews(args[0] == "--admin-preview-checks");
-            if (LocalPreviewChecks.ExitPreviewEarly(args)) return 87;
+            if (args.Length==2 && args[0]=="--pad-child")
+            {
+                try { return PadChecks.Child(args[1]); }
+                catch(Exception e) { Console.Error.WriteLine(e.Message); return 6; }
+            }
+            if (args.Length==1 && args[0]=="--pad-tests")
+            {
+                try { PadChecks.Run(); return 0; }
+                catch(Exception ex) { Console.Error.WriteLine(ex.GetType().Name+" "+ex.Message+" "+ex.StackTrace); return 1; }
+            }
             if (args.Length==1 && (args[0]=="--emf-probe" || args[0]=="--emf-admin-probe"))
             {
                 if (LoginStartup.IsAdministrator!=(args[0]=="--emf-admin-probe")) return 34;
                 try { Review054Checks.Metafile();return 0; }
                 catch(Exception ex){ Console.Error.WriteLine(ex);return MetafilePreviewWorker.LastIssue==null ? 30 : 31; }
+            }
+            if (args.Length==3 && args[0]=="--verify-archive-tool")
+            {
+                try { Review060Checks.ArchiveTool(args[1],args[2]=="rejected"); return 0; }
+                catch(Exception ex) { Console.Error.WriteLine(ex);return 1; }
+            }
+            if (args.Length==1 && args[0]=="--review-060")
+            {
+                try { Review060Checks.Run();return 0; }
+                catch(Exception ex){ Console.Error.WriteLine(ex);return 1; }
             }
             if (args.Length==1 && args[0]=="--review-054")
             {
@@ -314,7 +327,6 @@ namespace TrackpadForceClick
             if (args.Length==1 && args[0]=="--admin-update-probe") return UpdateHandoffChecks.Verify(true);
             if (args.Length==1 && args[0]=="--standard-update-probe") return UpdateHandoffChecks.Verify(false);
             if (args.Length>0 && args[0]==UpdateRunner.WindowArg) return UpdateHandoffChecks.ObserveChild(args);
-            if (DesktopPreviewWorker.RunIfRequested(args)) return Environment.ExitCode;
             if (MetafilePreviewWorker.RunIfRequested(args)) return Environment.ExitCode;
             if (LocalPreviewPdf.RunWorkerIfRequested(args)) return Environment.ExitCode;
             if (LocalPreviewDwg.RunWorkerIfRequested(args)) return Environment.ExitCode;
@@ -549,9 +561,11 @@ namespace TrackpadForceClick
                 TestGestures();
                 checks += GlobalFeedbackChecks.Run();
                 checks += LoginStartupChecks.Run();
+                checks += PadChecks.Run();
                 checks += StartupCleanupChecks.Run();
                 checks += PortableUpdateChecks.Run();
                 checks += Review054Checks.Run();
+                checks += Review060Checks.Run();
                 checks += StartupMigrationChecks.Run();
                 checks += ClickProfileChecks.Run();
                 checks += CustomClickChecks.Run();

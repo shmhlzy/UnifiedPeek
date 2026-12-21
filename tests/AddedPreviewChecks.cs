@@ -28,7 +28,7 @@ namespace TrackpadForceClick
                 CheckLegacyVisioTemplate(root);
                 CheckFormattingBudgets(root);
                 CheckRenderCancellation();
-                return 37;
+                return 38;
             }
             finally { Directory.Delete(root, true); }
         }
@@ -200,6 +200,12 @@ namespace TrackpadForceClick
                 Require(pixels[0] == 106 && pixels[1] == 151 && pixels[2] == 31,
                     "wide slide anchors read the top and left coordinates in the documented order");
             }
+            // Two saves may share the same persist directory. Newest values still win.
+            byte[] nextEdit=Ppt(4085,0,WithWriter(w=>{w.Write(0L);w.Write(editAt);w.Write(persistAt);w.Write(1);w.Write(4);w.Write(0);}));
+            byte[] updated=Ppt(4086,0,WithWriter(w=>{w.Write(20);w.Write(0xe391c05fU);w.Write(document.Length);}));
+            string saved=Path.Combine(root,"shared-directory.ppt");
+            WriteStorage(saved,new[]{"Current User","PowerPoint Document"},new[]{updated,Join(document,nextEdit)});
+            Require(Read(saved).Text.Trim()=="First slide","reuse one directory across multiple saves");
             byte[] encrypted = Ppt(4086, 0, WithWriter(w => { w.Write(20); w.Write(0xf3d1c4dfU); w.Write(editAt); }));
             string locked = Path.Combine(root, "protected.ppt");
             WriteStorage(locked, new[] { "Current User", "PowerPoint Document" }, new[] { encrypted, document });

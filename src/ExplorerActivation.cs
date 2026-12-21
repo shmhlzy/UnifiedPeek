@@ -30,9 +30,24 @@ namespace TrackpadForceClick
         {
             Point at;
             if (!Native.GetPhysicalCursorPos(out at)) return null;
-            IntPtr hit = Native.WindowFromPhysicalPoint(at);
+            return CaptureAt(retainedWindow,at,Native.WindowFromPhysicalPoint(at),Native.GetForegroundWindow());
+        }
+
+        internal static ExplorerActivation CaptureAgentDown(IntPtr retainedWindow,Point at,IntPtr hit,IntPtr foreground,int tick)
+        {
+            // Preserve the original physical point even if activation followed the first click.
+            Point current;
+            if (unchecked((uint)(Environment.TickCount-tick))>350 || hit==IntPtr.Zero ||
+                !Native.GetPhysicalCursorPos(out current) || Math.Abs(current.X-at.X)>4 || Math.Abs(current.Y-at.Y)>4 ||
+                Native.WindowFromPhysicalPoint(at)!=hit) return null;
+            IntPtr active=Native.GetForegroundWindow();
+            if (active!=foreground && active!=IntPtr.Zero && active!=Native.GetAncestor(hit,2)) return null;
+            return CaptureAt(retainedWindow,at,hit,foreground);
+        }
+
+        private static ExplorerActivation CaptureAt(IntPtr retainedWindow,Point at,IntPtr hit,IntPtr foreground)
+        {
             IntPtr root = Native.GetAncestor(hit, 2);
-            IntPtr foreground = Native.GetForegroundWindow();
             if (retainedWindow != IntPtr.Zero && root == retainedWindow)
             {
                 var covered = Preview.CaptureBehindRetainedPreview(at, retainedWindow, foreground);

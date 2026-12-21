@@ -25,9 +25,10 @@ namespace TrackpadForceClick
         private readonly Dictionary<string,GlyphTypeface> loaded = new Dictionary<string,GlyphTypeface>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<Uri,Package> packages = new Dictionary<Uri,Package>();
         private XmlElement table;
+        private XmlDocument fontLinks;
+        private string fontOwner;
         private bool initialized;
-        // Set only when a missing local face actually resolves to a font part in this document.
-        internal bool NeedsDesktop { get; private set; }
+        private readonly Dictionary<ZipArchiveEntry,GlyphTypeface> faces=new Dictionary<ZipArchiveEntry,GlyphTypeface>();
         private int remaining = 4096, attempts = 8;
 
         internal OfficeEmbeddedFonts(ZipArchive zip, string part, XmlDocument relationships, XmlElement slides, CancellationToken cancel)
@@ -42,19 +43,20 @@ namespace TrackpadForceClick
             string key = name+"|"+style;
             GlyphTypeface font;
             if (loaded.TryGetValue(key,out font)) return font;
-            if (loaded.Count >= 64 || attempts <= 0 || packages.Count >= 4) return null;
+            if (loaded.Count >= 64) return null;
             loaded[key]=null;
             token.ThrowIfCancellationRequested();
             try
             {
                 bool word = presentation == null;
-                string part = word ? LocalPreviewOffice.FindTarget(links,owner,null,"fontTable") ?? "word/fontTable.xml" : owner;
                 if (!initialized)
                 {
                     initialized = true;
+                    fontOwner=word ? LocalPreviewOffice.FindTarget(links,owner,null,"fontTable") ?? "word/fontTable.xml" : owner;
+                    fontLinks=word ? LocalPreviewOffice.ReadOptionalMetadata(archive,LocalPreviewOffice.RelationshipsPath(fontOwner),token) : links;
                     if (word)
                     {
-                        var doc = LocalPreviewOffice.ReadOptionalMetadata(archive,part,token);
+                        var doc = LocalPreviewOffice.ReadOptionalMetadata(archive,fontOwner,token);
                         table = doc == null ? null : doc.DocumentElement;
                     }
                     else table = X.Child(presentation,"embeddedFontLst");
@@ -69,23 +71,21 @@ namespace TrackpadForceClick
                 if (embed == null) return null;
                 string id = LocalPreviewOffice.GetRelationshipId(embed);
                 if (string.IsNullOrEmpty(id)) return null;
-                attempts--;
-                var rels = word ? LocalPreviewOffice.ReadOptionalMetadata(archive,LocalPreviewOffice.RelationshipsPath(part),token) : links;
-                string target = LocalPreviewOffice.FindTarget(rels,part,id,"font");
+                string target = LocalPreviewOffice.FindTarget(fontLinks,fontOwner,id,"font");
                 var entry = LocalPreviewOffice.Part(archive,target);
                 if (entry == null || entry.Length < 64) return null;
-                if (LoginStartup.IsAdministrator)
+                if (!faces.TryGetValue(entry,out font))
                 {
-                    NeedsDesktop = true;
-                    return null;
+                    if (attempts<=0 || packages.Count>=4) return null;
+                    --attempts;
+                    byte[] data;
+                    using (var stream = bytes.ReadBytes(entry,8*1024*1024,token)) data=stream.ToArray();
+                    if (!Prepare(data,X.Attribute(embed,"fontKey"),!word,out data)) return null;
+                    font=OpenFace(data,name);
+                    if (font==null) return null;
+                    faces.Add(entry,font);
                 }
-                byte[] data;
-                using (var stream = bytes.ReadBytes(entry,8*1024*1024,token)) data=stream.ToArray();
-                if (!Prepare(data,X.Attribute(embed,"fontKey"),!word,out data)) return null;
-                font = OpenFace(data);
-                // Reject an unrelated face passed off as another family.
-                if (!font.FamilyNames.Values.Any(f => string.Equals(f,name,StringComparison.OrdinalIgnoreCase) ||
-                    (f.Length>7 && f[6]=='+' && string.Equals(f.Substring(7),name,StringComparison.OrdinalIgnoreCase)))) return null;
+                else if (!MatchesFamily(font,name)) return null;
                 loaded[key]=font;
                 return font;
             }
@@ -135,10 +135,17 @@ namespace TrackpadForceClick
             return (uint)((b[at]<<24)|(b[at+1]<<16)|(b[at+2]<<8)|b[at+3]);
         }
 
-        private GlyphTypeface OpenFace(byte[] data)
+        private static bool MatchesFamily(GlyphTypeface font,string name)
+        {
+            return font.FamilyNames.Values.Any(f=>string.Equals(f,name,StringComparison.OrdinalIgnoreCase) ||
+                (f.Length>7 && f[6]=='+' && string.Equals(f.Substring(7),name,StringComparison.OrdinalIgnoreCase)));
+        }
+
+        private GlyphTypeface OpenFace(byte[] data,string name)
         {
             var uri = new Uri("file:///UnifiedPeek-"+Guid.NewGuid().ToString("N")+".xps");
             var path = new Uri("/preview.ttf",UriKind.Relative);
+            bool added=false;
             var package = Package.Open(new MemoryStream(),FileMode.Create,FileAccess.ReadWrite);
             try
             {
@@ -146,10 +153,20 @@ namespace TrackpadForceClick
                 using (var output = part.GetStream()) output.Write(data,0,data.Length);
                 package.Flush();
                 PackageStore.AddPackage(uri,package);
+                added=true;
+                var font=new GlyphTypeface(PackUriHelper.Create(uri,path));
+                if (!MatchesFamily(font,name)) return null;
                 packages.Add(uri,package);
-                return new GlyphTypeface(PackUriHelper.Create(uri,path));
+                return font;
             }
-            finally { if (!packages.ContainsKey(uri)) package.Close(); }
+            finally
+            {
+                if (!packages.ContainsKey(uri))
+                {
+                    try { if (added) PackageStore.RemovePackage(uri); }
+                    finally { package.Close(); }
+                }
+            }
         }
 
         // Render short, unshaped text as vector outlines. Complex scripts stay on WPF's shaping path.
@@ -204,7 +221,7 @@ namespace TrackpadForceClick
                 pair.Value.Close();
             }
             packages.Clear();
-            loaded.Clear();
+            loaded.Clear(); faces.Clear();
         }
     }
 }

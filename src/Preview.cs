@@ -308,7 +308,7 @@ namespace TrackpadForceClick
         {
             // Discovery is also used to offer the desktop handoff. Launching remains
             // restricted to a normal process, which independently locates Peek.
-            if (!SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty && !LoginStartup.IsAdministrator) return null;
+            if (!SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty) return null;
             var folders = new[] { Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ProgramFiles };
             foreach (var folder in folders)
             {

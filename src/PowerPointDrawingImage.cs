@@ -69,45 +69,19 @@ namespace TrackpadForceClick
             catch (ArgumentException) { }
             catch (NotSupportedException) { }
             catch (ExternalException) { }
+            catch (InvalidOperationException) { }
             images[part] = source;
             return source;
         }
 
         internal static System.Drawing.Size DecodeSize(int width, int height, int bits, long available)
         {
-            if (width < 1 || height < 1 || (long)width * height > 96000000) return System.Drawing.Size.Empty;
-            int bytes = Math.Max(4, (bits+7)/8);
-            double scale = Math.Min(1, (double)PixelLimit/Math.Max(width,height));
-            int w=Math.Max(1,(int)Math.Round(width*scale)), h=Math.Max(1,(int)Math.Round(height*scale));
-            if ((long)w*h*bytes > available) return System.Drawing.Size.Empty;
-            return new System.Drawing.Size(w,h);
+            return PreviewRaster.Fit(width,height,bits,PixelLimit,96000000,available);
         }
 
         internal static BitmapSource DecodeBitmap(MemoryStream stream,ref long available)
         {
-            if (!PreviewRaster.Embedded(stream)) return null;
-            var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-            if (decoder.Frames.Count == 0) return null;
-            var frame = decoder.Frames[0];
-            var size = DecodeSize(frame.PixelWidth,frame.PixelHeight,frame.Format.BitsPerPixel,available);
-            if (size.IsEmpty) return null;
-            stream.Position = 0;
-            var image = new BitmapImage();
-            image.BeginInit();
-            image.StreamSource = stream;
-            image.CacheOption = BitmapCacheOption.OnLoad;
-            if (frame.PixelWidth > PixelLimit || frame.PixelHeight > PixelLimit)
-            {
-                // Bound both axes explicitly, including the 1-pixel-wide case.
-                image.DecodePixelWidth = size.Width;
-                image.DecodePixelHeight = size.Height;
-            }
-            image.EndInit();
-            long bytes = (long)image.PixelWidth * image.PixelHeight * Math.Max(4,(image.Format.BitsPerPixel+7)/8);
-            if (bytes > available || image.PixelWidth>PixelLimit || image.PixelHeight>PixelLimit) return null;
-            available -= bytes;
-            image.Freeze();
-            return image;
+            return PreviewRaster.Decode(stream,PixelLimit,96000000,ref available);
         }
     }
 }

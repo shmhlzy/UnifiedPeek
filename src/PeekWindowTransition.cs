@@ -23,7 +23,7 @@ namespace TrackpadForceClick
         private readonly Stopwatch openingAge = new Stopwatch();
         private readonly Stopwatch layoutAge = new Stopwatch();
         private readonly Stopwatch backgroundAge = new Stopwatch();
-        private readonly Timer timer;
+        private Timer timer;
         private PeekWindowMask mask;
         private PeekBackdrop backdrop;
         private Bitmap background;
@@ -41,8 +41,6 @@ namespace TrackpadForceClick
             this.anchor = anchor;
             this.monitor = monitor;
             this.matches = matches;
-            timer = new Timer { Interval = 16 };
-            timer.Tick += delegate { TryTransition(Observe); };
         }
 
         internal static PeekWindowTransition Create(Rectangle origin, Func<IntPtr, bool> matches)
@@ -88,7 +86,7 @@ namespace TrackpadForceClick
         internal bool Close(IntPtr target, Action close, Func<bool> finished = null)
         {
             if (IsClosing) return true;
-            if (phase == Phase.Layout || phase == Phase.CoveredOpen || (phase == Phase.Opening && surface == null))
+            if (phase == Phase.Layout || phase == Phase.CoveredOpen || phase == Phase.Handoff || (phase == Phase.Opening && surface == null))
             {
                 closeNative = close;
                 nativeFinished = finished;
@@ -128,6 +126,11 @@ namespace TrackpadForceClick
             phase = next;
             phaseAge.Restart();
             pending.Add(this);
+            if (timer==null)
+            {
+                timer=new Timer();
+                timer.Tick+=delegate { TryTransition(Observe); };
+            }
             timer.Interval = next == Phase.Ready ? 130 : 16;
             timer.Start();
         }
@@ -233,7 +236,7 @@ namespace TrackpadForceClick
         private void Reveal()
         {
             if (phase != Phase.Opening) return;
-            if (!MatchesFinalBounds()) { Reset(); return; }
+            if (surface==null || surface.IsDisposed || !MatchesFinalBounds()) { Reset(); return; }
             // The mirror is already at the exact native rectangle. Remove the
             // cover first so the very same live contents are under that mirror.
             DropBackdrop();
@@ -312,7 +315,7 @@ namespace TrackpadForceClick
             closeNative = null;
             nativeFinished = null;
             phase = Phase.Idle;
-            timer.Stop();
+            if (timer!=null) { timer.Stop(); timer.Dispose(); timer=null; }
             pending.Remove(this);
         }
 

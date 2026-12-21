@@ -11,34 +11,24 @@ namespace TrackpadForceClick
 {
     internal sealed partial class SettingsWindow
     {
+#if CHECKS
         private System.Windows.Forms.Timer updateSignal;
         private string openUpdateSession;
+#endif
         private void CheckUpdates()
         {
             if (exit) return;
+#if CHECKS
             if (updateSignal != null)
             {
                 if (openUpdateSession != null)
                     UpdateWindowFocus.Show(this, openUpdateSession, false);
                 return;
             }
+#endif
             if (layoutOnly || !cleanupStartup.Enabled) return;
             if(saveTimer.Enabled) SaveNow();
             string session=Guid.NewGuid().ToString("N");
-            if (LoginStartup.IsAdministrator)
-            {
-                try
-                {
-                    StandardUpdateLauncher.Open(session);
-                    WatchUpdateWindow(session);
-                }
-                catch(Exception ex)
-                {
-                    MessageBox.Show(this, "无法在当前账户中打开普通权限的更新窗口。请退出托盘后在便携目录运行 UnifiedPeek.exe --check-update，或手动下载最新版。\n"+ex.Message,
-                        "无法打开更新窗口",MessageBoxButtons.OK,MessageBoxIcon.Warning);
-                }
-                return;
-            }
             using (var window=new UpdateWindow(Font,Screen.FromControl(this).WorkingArea,session,0))
             {
                 window.ShowDialog(this);
@@ -46,6 +36,7 @@ namespace TrackpadForceClick
             }
         }
 
+#if CHECKS
         private void WatchUpdateWindow(string session)
         {
             if(updateSignal!=null) updateSignal.Dispose();
@@ -105,6 +96,7 @@ namespace TrackpadForceClick
             navigation.UpdateButton.Enabled=true;
             navigation.UpdateButton.Text="检查更新";
         }
+#endif
     }
 
     internal sealed class UpdateWindow : Form
@@ -240,7 +232,7 @@ namespace TrackpadForceClick
                 });
                 token.ThrowIfCancellationRequested();
                 string prompt="已核对安装包，将替换 "+package.Changes.Count+" 个文件，保留设置和日志。\n\n"+
-                    PortableData.Root+"\n\n"+(renewal=="-" ? "" : "本包的管理员启动任务将重新授权。取消授权会撤销本次更新。\n\n")+
+                    PortableData.Root+"\n\n"+(renewal=="-" ? "" : "本包的妙控板助手将重新授权。取消授权会撤销本次更新。\n\n")+
                     "现在退出托盘、安装并重启吗？";
                 if(MessageBox.Show(this,prompt,"更新到 "+latest.Version,MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)
                 {

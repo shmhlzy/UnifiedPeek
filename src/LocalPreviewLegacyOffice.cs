@@ -41,6 +41,7 @@ namespace TrackpadForceClick
                 }
                 catch (TimeoutException)
                 {
+                    token.ThrowIfCancellationRequested();
                     return new LocalPreviewContent { Kind = LocalPreviewKind.Office, Title = Path.GetFileName(path),
                         PowerPoint = PowerPointPreviewState.Partial, Summary = "幻灯片排版超出预览时间上限" };
                 }

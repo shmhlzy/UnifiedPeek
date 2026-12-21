@@ -13,7 +13,7 @@ namespace TrackpadForceClick
     {
         None, ProviderPending, ViewPending, SelectionPending, ItemChanged,
         SearchAccessDenied, SearchPathUnavailable, SearchRowChanged, Editing, Blank, Multiple, NotFileSystem, Missing, CoveredItemPending, AmbiguousPickerItem, PickerLocationUnresolved,
-        PickerSearchUnresolved, PickerSearchBudgetExceeded, NetworkUnavailable, NetworkTimeout, NetworkUnreadable, NetworkBusy
+        PickerSearchUnresolved, PickerSearchBudgetExceeded, NetworkUnavailable, NetworkTimeout, NetworkUnreadable, NetworkBusy, PickerAccessDenied
     }
 
     internal static class SelectionWakeRetry
@@ -46,7 +46,8 @@ namespace TrackpadForceClick
                 case SelectionIssue.ViewPending: return "尚未定位到当前文件视图";
                 case SelectionIssue.SelectionPending: return "指针下的项目尚未成为当前选项";
                 case SelectionIssue.ItemChanged: return "指针命中项与资源管理器选项尚未一致";
-                case SelectionIssue.SearchAccessDenied: return "没有权限读取搜索窗口，请检查两个程序的运行权限是否一致";
+                case SelectionIssue.SearchAccessDenied: return "没有权限读取搜索结果。请用普通权限打开搜索程序，或在资源管理器中预览";
+                case SelectionIssue.PickerAccessDenied: return "没有权限读取文件选择器。可在普通权限的资源管理器中预览";
                 case SelectionIssue.SearchPathUnavailable: return "请显示名称和路径列，旧版可先选中一项并启用“状态栏显示选中内容”";
                 case SelectionIssue.SearchRowChanged: return "搜索结果在定位时已变化，请重新预览";
                 case SelectionIssue.Editing: return "正在编辑文本";
@@ -141,7 +142,55 @@ namespace TrackpadForceClick
         internal readonly Func<PreviewTarget,bool> SameSource;
         private System.Threading.Timer delay;
         private volatile bool canceled, resolving;
-        private readonly CancellationTokenSource lifetime = new CancellationTokenSource();
+        private readonly Lifetime lifetime = new Lifetime();
+
+        // Only executing callbacks hold a reference. Queued work may be superseded
+        // without ever running. Cancel cannot dispose a token underneath an STA.
+        private sealed class Lifetime
+        {
+            private readonly CancellationTokenSource source=new CancellationTokenSource();
+            private int users=1;
+            private bool closing;
+
+            internal void Run(Action action)
+            {
+                lock (source)
+                {
+                    if (closing) return;
+                    ++users;
+                }
+                var previous=current;
+                CancellationTokenSource linked=null;
+                try
+                {
+                    if (previous.CanBeCanceled) linked=CancellationTokenSource.CreateLinkedTokenSource(previous,source.Token);
+                    current=linked==null ? source.Token : linked.Token;
+                    current.ThrowIfCancellationRequested();
+                    action();
+                }
+                catch (OperationCanceledException) { if (!current.IsCancellationRequested) throw; }
+                finally
+                {
+                    current=previous;
+                    if (linked!=null) linked.Dispose();
+                    Release();
+                }
+            }
+
+            internal void Stop()
+            {
+                lock (source) { if (closing) return; closing=true; }
+                try { source.Cancel(); }
+                catch (AggregateException ex) { Debug.WriteLine(ex); }
+                finally { Release(); }
+            }
+
+            private void Release()
+            {
+                lock (source) { if (--users==0) source.Dispose(); }
+            }
+        }
+
         [ThreadStatic] private static CancellationToken current;
         internal static CancellationToken ActiveToken { get { return current; } }
         private AutomationElement item;
@@ -161,7 +210,7 @@ namespace TrackpadForceClick
             if (prefetch)
             {
                 delay = new System.Threading.Timer(delegate {
-                    if (!canceled && !resolving) worker.Enqueue(delegate {
+                    if (!canceled && !resolving) worker.Enqueue(()=>lifetime.Run(delegate {
                         if (canceled || resolving) return;
                         prefetchedTarget = start.Snapshot();
                         if (start.Search != SearchSource.None)
@@ -171,7 +220,7 @@ namespace TrackpadForceClick
                         }
                         else item = ShellSelection.Preload(prefetchedTarget);
                         prefetchedOn = Thread.CurrentThread;
-                    }, false);
+                    }), false);
                 }, null, start.CommonPicker || start.Search != SearchSource.None ? 0 : 45, Timeout.Infinite);
             }
         }
@@ -194,13 +243,17 @@ namespace TrackpadForceClick
             private int retired;
             private long started;
             private Action pendingWarm, pendingRead;
+            private Lifetime warming;
 
             internal SelectionWorker(string name) { this.name = name; }
 
             internal void Enqueue(Action action, bool deep)
             {
+                Lifetime obsolete;
                 lock (gate)
                 {
+                    obsolete=warming;
+                    if (deep) pendingWarm=null;
                     // Keep a hard ceiling even if a provider never returns.
                     bool replace = deep && retired < 2 && started != 0 &&
                         (Stopwatch.GetTimestamp() - started) * 1000 / Stopwatch.Frequency >= SelectionWakeRetry.TimeoutMs;
@@ -216,6 +269,7 @@ namespace TrackpadForceClick
                     if (deep) pendingRead = action; else pendingWarm = action;
                     wake.Set();
                 }
+                if (obsolete!=null) obsolete.Stop();
             }
 
             private void Run()
@@ -224,15 +278,26 @@ namespace TrackpadForceClick
                 while (true)
                 {
                     Action action;
+                    Lifetime warm=null;
                     lock (gate)
                     {
                         if (thread != self) { retired--; break; }
                         action = pendingRead ?? pendingWarm;
-                        if (pendingRead != null) pendingRead = null; else pendingWarm = null;
+                        if (pendingRead != null) pendingRead = null;
+                        else if (pendingWarm!=null) { pendingWarm=null; warming=warm=new Lifetime(); }
                         started = action == null ? 0 : Stopwatch.GetTimestamp();
                     }
                     if (action == null) { wake.WaitOne(); continue; }
-                    try { action(); } catch (Exception e) { Debug.WriteLine(e); }
+                    try { if (warm==null) action(); else warm.Run(action); }
+                    catch (Exception e) { Debug.WriteLine(e); }
+                    finally
+                    {
+                        if (warm!=null)
+                        {
+                            lock (gate) { if (warming==warm) warming=null; }
+                            warm.Stop();
+                        }
+                    }
                 }
                 CommonPickerSelection.ResetCache();
                 ShellSelection.ResetCache();
@@ -244,7 +309,7 @@ namespace TrackpadForceClick
             PreviewTarget snapshot = target.Snapshot();
             resolving = true;
             StopDelay();
-            worker.Enqueue(delegate {
+            worker.Enqueue(()=>lifetime.Run(delegate {
                 if (canceled) return;
                 string path = null, failure = null;
                 SelectionIssue issue = SelectionIssue.None;
@@ -264,20 +329,27 @@ namespace TrackpadForceClick
                         snapshot.HitImageBounds = prefetchedTarget.HitImageBounds;
                         snapshot.HitNameCellBounds = prefetchedTarget.HitNameCellBounds;
                     }
-                    var previous = current;
-                    current = lifetime.Token;
-                    try
-                    {
-                        current.ThrowIfCancellationRequested();
-                        path = readSelection(snapshot, usePrefetched ? item : null, out issue);
-                    }
-                    finally { current = previous; }
+                    current.ThrowIfCancellationRequested();
+                    path = readSelection(snapshot, usePrefetched ? item : null, out issue);
                     if (issue != SelectionIssue.None) item = null;
                 }
                 catch (ElementNotAvailableException) { item = null; issue = SelectionIssue.ProviderPending; }
+                catch (InvalidOperationException) { item=null; CommonPickerSelection.ResetCache(); issue=SelectionIssue.ProviderPending; }
                 catch (TimeoutException) { item = null; issue = SelectionIssue.ProviderPending; }
                 catch (InvalidComObjectException) { item = null; ShellSelection.ResetCache(); issue = SelectionIssue.ProviderPending; }
-                catch (COMException) { item = null; ShellSelection.ResetCache(); issue = SelectionIssue.ProviderPending; }
+                catch (UnauthorizedAccessException)
+                {
+                    item=null;
+                    if (snapshot.CommonPicker) issue=SelectionIssue.PickerAccessDenied;
+                    else if (snapshot.Search!=SearchSource.None) issue=SelectionIssue.SearchAccessDenied;
+                    else failure="无权读取文件列表。";
+                }
+                catch (COMException ex)
+                {
+                    item=null; ShellSelection.ResetCache();
+                    issue=snapshot.CommonPicker && ex.ErrorCode==unchecked((int)0x80070005) ?
+                        SelectionIssue.PickerAccessDenied : SelectionIssue.ProviderPending;
+                }
                 catch (TargetInvocationException e)
                 {
                     if (e.InnerException is COMException)
@@ -286,7 +358,7 @@ namespace TrackpadForceClick
                 }
                 catch (Exception e) { failure = "无法读取文件列表项目：" + e.Message; }
                 if (!canceled) done(new SelectionResult(snapshot, path, issue, failure));
-            }, true);
+            }), true);
         }
 
         private void StopDelay()
@@ -295,6 +367,6 @@ namespace TrackpadForceClick
             if (timer != null) timer.Dispose();
         }
 
-        internal void Cancel() { canceled = true; StopDelay(); lifetime.Cancel(); }
+        internal void Cancel() { canceled = true; StopDelay(); lifetime.Stop(); }
     }
 }

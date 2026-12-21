@@ -25,7 +25,7 @@ namespace TrackpadForceClick
         internal static bool Ready(PreviewTarget target, string path, string executable,
             PreviewFileAvailability snapshot, LocalPreviewIssue issue, bool restricted)
         {
-            if (!ValidSurface(target) || (!SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty && !LoginStartup.IsAdministrator) ||
+            if (!ValidSurface(target) || (!SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty) ||
                 string.IsNullOrEmpty(executable) || string.IsNullOrEmpty(path) || restricted ||
                 !AllowsContent(issue) || target.ResolvedItem == null || target.ResolvedItem.NativeOnly ||
                 !string.Equals(target.ResolvedItem.FilePath, path, StringComparison.OrdinalIgnoreCase)) return false;

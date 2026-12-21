@@ -86,19 +86,25 @@ namespace TrackpadForceClick
                 ElevatedLoginTask.BuildTaskXml(sid,old,k,source),source,Path.GetDirectoryName(old));
             var manual=binding(ElevatedTaskKind.Manual);
             var login=binding(ElevatedTaskKind.Logon);
+            Assert(!manual.IsCurrent && !login.IsCurrent,"legacy tray tasks are never reusable");
+            // The 0.5.5 updater produced its renewal fingerprint before replacing the files.
+            manual.IsCurrent=login.IsCurrent=true;
             string approval=ElevatedLoginTask.RenewalDigest(source,manual,login,true);
             Assert(approval.Length==64 && approval==ElevatedLoginTask.RenewalDigest(source,manual,login,false),"same task records");
             Assert("-"==ElevatedLoginTask.RenewalDigest(source+"2",manual,login,true),"different package");
             Assert(approval!=ElevatedLoginTask.RenewalDigest(source,manual,null,false),"task removed");
             int done=0;
-            ElevatedLoginTask.RenewPair(manual,login,(previous,undo)=>{ done++;undo.Push(()=>done--); });
-            Assert(done==2,"both tasks renewed");
+            ElevatedLoginTask.RenewPair(manual,login,(kind,previous,register,enabled,undo)=>{
+                Assert(register==(kind==ElevatedTaskKind.Manual),"Only pad assistant may be elevated");
+                done++;undo.Push(()=>done--);
+            },undo=>done++);
+            Assert(done==3,"ordinary login and pad, remove legacy login");
             done=0;
-            Reject(()=>ElevatedLoginTask.RenewPair(manual,login,(previous,undo)=>{
+            Reject(()=>ElevatedLoginTask.RenewPair(manual,login,(kind,previous,register,enabled,undo)=>{
                 if(previous==login)throw new IOException("second task failed");
                 done++;undo.Push(()=>done--);
-            }),"failed update");
-            Assert(done==0,"task rollback");
+            },undo=>{done++;undo.Push(()=>done--);}),"failed update");
+            Assert(done==0,"task and Run rollback");
             ElevationGuard.RememberImage();
             var launch = new[] {"--helper", "--launch-sha256", new string('0',64)};
             Assert(!ElevationGuard.CheckLaunch(ref launch), "reject a changed launch image");

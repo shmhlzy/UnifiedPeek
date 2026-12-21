@@ -22,6 +22,28 @@ using TextBlock = System.Windows.Controls.TextBlock;
 
 namespace SurfacePenPeek
 {
+    internal sealed partial class PenInput
+    {
+        // Synthetic input only. Do not create a native window or register any device.
+        private PenInput() { receive=sample=>Dispose(); }
+        internal static bool ReentrantReleaseCheck()
+        {
+            using (var input=new PenInput())
+            {
+                input.active=new IntPtr(1);
+                input.Accept(new IntPtr(2),null,new PenSample { InRange=true,HasPosition=true },true);
+                if (!input.disposed || input.active!=IntPtr.Zero || input.ReceivedCoordinates) return false;
+            }
+            using (var input=new PenInput())
+            {
+                input.active=new IntPtr(3);
+                var m=Message.Create(IntPtr.Zero,InputDeviceChange,new IntPtr(0x100000002L),input.active);
+                input.WndProc(ref m);
+                return input.disposed && input.active==IntPtr.Zero;
+            }
+        }
+    }
+
     internal static class Checks
     {
         private static int passed;

@@ -7,6 +7,12 @@ namespace TrackpadForceClick
 {
     internal static class PortableChecks
     {
+        private static bool WantsPad()
+        {
+            var settings=PortableData.LoadStartup(PortableData.Startup);
+            return settings!=null && settings.Administrator;
+        }
+
         internal static int Run()
         {
             int total = 0;
@@ -28,7 +34,7 @@ namespace TrackpadForceClick
                 check(HoverSettings.SettingsFile == Path.Combine(first, "config", "pen.txt"), "pen");
                 check(PortableData.RecentLog == Path.Combine(first, "logs", "recent-deep-presses.log"), "log");
                 check(PortableData.Startup == Path.Combine(first, "config", "startup.txt"), "startup");
-                check(!LoginStartup.ReadManualElevation(), "no automatic elevation on first use");
+                check(!WantsPad(), "no automatic elevation on first use");
                 check(!Directory.Exists(first), "reading defaults leaves no files behind");
                 check(Preferences.Read().Theme==ThemeMode.Light, "new copy starts light");
                 Directory.CreateDirectory(first);
@@ -66,7 +72,7 @@ namespace TrackpadForceClick
                 check(pinned && Directory.GetFiles(PortableData.Config, "*.tmp").Length == 0 &&
                     !PortableData.LoadStartup(PortableData.Startup).Logon, "failed write leaves protected file intact");
                 PortableData.SaveStartup(PortableData.Startup, new StartupOptions(true, true));
-                check(LoginStartup.ReadManualElevation(), "the administrator preference comes from this package");
+                check(WantsPad(), "the administrator preference comes from this package");
                 var log = new RecentDeepPressHistory(false, PortableData.RecentLog);
                 log.Begin(0); log.Recognize(1); log.Complete(2, "test", 150, "up", "off"); log.Flush();
                 check(!Directory.Exists(PortableData.Logs), "no persistent logs without opt-in");
@@ -79,7 +85,7 @@ namespace TrackpadForceClick
                 var entries = File.ReadAllLines(PortableData.RecentLog);
                 check(entries.Length == 8 && entries[0].Contains("item-2") && entries[7].Contains("item-9"), "bounded history");
                 PortableData.Initialize(Path.Combine(moved, "UnifiedPeek.exe"), new string[0]);
-                check(!LoginStartup.ReadManualElevation() && Preferences.Read().KeyboardEnabled && !Directory.Exists(moved),
+                check(!WantsPad() && Preferences.Read().KeyboardEnabled && !Directory.Exists(moved),
                     "second copy does not inherit another copy's settings");
                 foreach (var sub in new[] { "config", "logs" })
                 {
@@ -97,7 +103,7 @@ namespace TrackpadForceClick
                 var keys = KeyboardPeek.Settings.Load(PortableData.Keyboard, out notice);
                 check(keys.Keep && keys.CloseOnFocusLoss && notice == null, "moved shortcut settings");
                 check(HoverSettings.Load(HoverSettings.SettingsFile).Delay == 830, "moved pen settings");
-                check(LoginStartup.ReadManualElevation() && PortableData.LoadStartup(PortableData.Startup).Logon, "moved launch settings");
+                check(WantsPad() && PortableData.LoadStartup(PortableData.Startup).Logon, "moved launch settings");
                 check(CustomSearchPrograms.ReadFile(CustomSearchPrograms.SettingsPath)[0] == "Example.exe", "moved user-defined search list");
                 log = new RecentDeepPressHistory(true, PortableData.RecentLog);
                 check(log.Count == 8, "history reloads");
@@ -105,7 +111,7 @@ namespace TrackpadForceClick
                 check(!File.Exists(PortableData.RecentLog) && File.Exists(Path.Combine(first, "logs", "recent-deep-presses.log")),
                     "disabling logging clears this copy alone");
                 File.WriteAllText(PortableData.Startup, "invalid");
-                check(!LoginStartup.ReadManualElevation(), "invalid preferences never trigger elevation");
+                check(!WantsPad(), "invalid preferences never trigger elevation");
                 PortableData.SaveStartup(PortableData.Startup, null);
                 check(!File.Exists(PortableData.Startup), "restore absent startup preference");
                 foreach (string xml in new[] { "", "<Preferences>", "<unknown/>",

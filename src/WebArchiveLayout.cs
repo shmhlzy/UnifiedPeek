@@ -93,6 +93,7 @@ namespace TrackpadForceClick
         private readonly WebArchive archive;
         private readonly CancellationToken token;
         private readonly List<Rule> rules = new List<Rule>();
+        private long pictureBytes=PreviewRaster.DocumentBytes;
         private int remainingText = 36000, remainingImages = 14, remainingCells = 128;
         private int remainingStyleSheets = StyleSheetLimit, remainingCss = 128 * 1024;
 
@@ -319,7 +320,7 @@ namespace TrackpadForceClick
             {
                 string address = node.Attr("src");
                 byte[] raw = remainingImages-- > 0 && address.Length != 0 ? archive.Image(address) : null;
-                var bmp = raw == null ? null : PreviewRaster.Read(raw, 0, raw.Length, 790);
+                var bmp = raw == null ? null : PreviewRaster.Read(raw, 0, raw.Length, 790,ref pictureBytes);
                 if (bmp != null)
                 {
                     double width = X.Clamp(Pixels(node.Attr("width"), bmp.PixelWidth), 1, 750);

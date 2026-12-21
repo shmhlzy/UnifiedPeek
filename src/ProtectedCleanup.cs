@@ -15,21 +15,13 @@ namespace TrackpadForceClick
         // Derive one exact directory. Never search the account's other versions.
         private static string CurrentCopy(string sid)
         {
-            string source = PortableData.Executable;
-            SurfacePenPeek.SettingsFile.VerifyPath(source, true);
-            string id = HashPayload(RuntimeFiles(source), true);
-            string dir = Path.Combine(UserRuntimeRoot(sid), id);
-            string running;
-            if (MatchesProtectedExecutable(typeof(ElevatedLoginTask).Assembly.Location, sid, out running) &&
-                !string.Equals(dir, running, StringComparison.OrdinalIgnoreCase))
-                throw new IOException("便携包已更新，请退出托盘并从当前目录重新打开。");
-            return dir;
+            return Path.Combine(UserRuntimeRoot(sid),PadId());
         }
 
         internal static bool IsCurrentRegistration(string xml, string executable, string package, string dir)
         {
             return SamePackage(xml, package) &&
-                string.Equals(executable, Path.Combine(dir, ExecutableName), StringComparison.OrdinalIgnoreCase);
+                string.Equals(executable, Path.Combine(dir, PadWire.Image), StringComparison.OrdinalIgnoreCase);
         }
 
         private static void RequireCurrentRegistration(string xml, string executable, string sid)
@@ -87,7 +79,7 @@ namespace TrackpadForceClick
                         result.Skip("检测到其他版本的任务，请点“处理旧版启动项”。");
                         continue;
                     }
-                    result.Add((kind == ElevatedTaskKind.Manual ? "手动管理员授权" : "管理员登录任务") +
+                    result.Add((kind == ElevatedTaskKind.Manual ? "妙控板管理员授权" : "管理员登录任务") +
                         "  " + TaskName(sid, kind), xml, delegate {
                             string ignored;
                             TaskSnapshot(sid, kind, xml, out ignored);
@@ -114,7 +106,7 @@ namespace TrackpadForceClick
                     result.Skip("托盘正在使用本包的副本。请退出托盘，按住 Shift 双击本包中的 UnifiedPeek.exe 再移除。");
                     return result;
                 }
-                result.Add("当前程序的受保护副本\r\n    " + dir, dir, delegate {
+                result.Add("妙控板助手的受保护副本\r\n    " + dir, dir, delegate {
                     VerifyCurrentUser(sid, true);
                     VerifyRoot(root);
                     if (CurrentCopy(sid) != dir) throw new IOException("便携包内容已改变，请重新检查。");
@@ -175,13 +167,14 @@ namespace TrackpadForceClick
             string id = Path.GetFileName(dir);
             if (!IsPayloadId(id) || id != expectedId) throw new IOException("副本目录名称无效。");
             var files = new List<string>();
-            var names = new List<string> { ExecutableName };
+            bool agent = File.Exists(Path.Combine(dir,PadWire.Image));
+            var names = new List<string> { agent ? PadWire.Image : ExecutableName };
             RejectReparsePoint(dir);
             checkDir(dir);
-            names.AddRange(CadFiles);
+            if (!agent) names.AddRange(CadFiles);
             foreach (string name in names) files.Add(Path.Combine(dir, name));
             string tools = Path.Combine(dir, "tools");
-            if (PresentDirectory(tools))
+            if (!agent && PresentDirectory(tools))
             {
                 RejectReparsePoint(tools);
                 checkDir(tools);

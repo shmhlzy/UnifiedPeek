@@ -51,7 +51,7 @@ namespace TrackpadForceClick
                 string matched;
                 string dir = Path.GetDirectoryName(file);
                 Require(ElevatedLoginTask.MatchesTask(xml,sid,kind,out matched), "recognize disabled task");
-                Require(ElevatedLoginTask.IsCurrentRegistration(xml,matched,package,dir), "matched current package and runtime");
+                Require(!ElevatedLoginTask.IsCurrentRegistration(xml,matched,package,dir), "legacy tray tasks require explicit migration");
                 Require(!ElevatedLoginTask.IsCurrentRegistration(xml,matched,package.Replace("当前版本","旧版"),dir),
                     "identical program in another portable folder");
                 Require(!ElevatedLoginTask.IsCurrentRegistration(xml,matched,package,dir.Replace(new string('a',64),new string('b',64))),

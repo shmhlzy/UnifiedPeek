@@ -321,6 +321,11 @@ namespace TrackpadForceClick
                     background = Color.FromRgb(231, 238, 248);
                     foreground = Color.FromRgb(39, 64, 105);
                     break;
+                case LocalPreviewIssue.ArchiveToolInvalid:
+                    label=LocalPreviewSevenZip.Repair;
+                    background=Color.FromRgb(255,242,204);
+                    foreground=Color.FromRgb(100,65,14);
+                    break;
                 case LocalPreviewIssue.NetworkBusy:
                     label = "网络预览仍在等待先前的读取";
                     background = Color.FromRgb(231, 238, 248);

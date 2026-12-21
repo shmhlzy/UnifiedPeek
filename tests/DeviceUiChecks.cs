@@ -84,6 +84,14 @@ namespace TrackpadForceClick
             UpdatePadControls();
             if(authorize.Enabled || !testPulse.Enabled || padLine.State!="USB")
                 throw new InvalidDataException("USB does not require Bluetooth authorization.");
+            var previous=appliedStartup;
+            appliedStartup=new StartupOptions(true,true);
+            updatingStartup=true;
+            SyncStartupOptions();
+            if (startup.Enabled || startAsAdministrator.Enabled)
+                throw new InvalidDataException("A background refresh unlocked startup controls.");
+            updatingStartup=false; appliedStartup=previous;
+            CheckPadSession();
             registered=hasFrame=false;
             SelectPage("DriverSettingsTab");
             driverPage.CheckState(missing,false,true);
@@ -95,6 +103,37 @@ namespace TrackpadForceClick
             keyboard.Page.CheckEditing();
             KeyboardPeek.SettingsForm.CheckImmediateChanges();
             SelectPage("GeneralTab");
+        }
+
+        private void CheckPadSession()
+        {
+            // UI replay only. No scheduled task, device lock or hardware output.
+            bool original=prefs.PreviewEnabled;
+            prefs.PreviewEnabled=false;
+            var source=new PadSession(this,CurrentPadSettings());
+            padSession=source;
+            UpdatePadControls();
+            if (padLine.State!="连接中" || testPulse.Enabled || authorize.Enabled)
+                throw new InvalidDataException("Pending helper shown as ready");
+            var m=new int[PadWire.Words];
+            m[0]=PadWire.Ready;
+            PadEvent(source,m);
+            if (!PadElevated || authorize.Enabled) throw new InvalidDataException("Duplicate haptic ownership");
+            m[0]=(int)GestureAction.Down; m[1]=padEpoch; m[2]=7; m[3]=Environment.TickCount;
+            m[6]=91; m[8]=m[15]=60; m[9]=1; m[10]=PadWire.Button|PadWire.Bluetooth;
+            PadEvent(source,m);
+            m[0]=(int)GestureAction.Deep; m[8]=m[15]=210; m[10]|=PadWire.Deep;
+            PadEvent(source,m);
+            if (!IsDeep || !crossedDeep || maxPressure!=210 || gesture.IsDeep)
+                throw new InvalidDataException("Trackpad agent and UI state diverged");
+            ResetCycle();
+            PadEvent(source,m);
+            if (IsDeep || pressProfile!=null) throw new InvalidDataException("Stale event survived reset");
+            PadOffline(source,"test");
+            PadEvent(source,m);
+            if (padSession!=null || !padFailed || IsDeep || hasFrame || !prefs.KeyboardEnabled || !prefs.PenEnabled)
+                throw new InvalidDataException("Disconnected pad interferes with other inputs");
+            padFailed=false; prefs.PreviewEnabled=original;
         }
 
         internal static void DeviceUiChecks()

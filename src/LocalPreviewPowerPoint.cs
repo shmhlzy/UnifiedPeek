@@ -28,7 +28,7 @@ namespace TrackpadForceClick
                     {
                         string main = package.Target(string.Empty, "officeDocument") ?? "ppt/presentation.xml";
                         XmlElement presentation = package.Read(main);
-                        package.Fonts.Embedded = new OfficeEmbeddedFonts(archive,main,package.RelationshipDocument(main),presentation,token);
+                        package.Fonts.Embedded = presentation==null ? null : new OfficeEmbeddedFonts(archive,main,package.RelationshipDocument(main),presentation,token);
                         string slide = FindFirstSlide(package, main, presentation);
                         XmlElement view = package.Read(slide);
                         string title = Path.GetFileName(path);
@@ -62,7 +62,6 @@ namespace TrackpadForceClick
                             var content = MakeContent(title, text, notes, rendered,
                                 partial ? PowerPointPreviewState.Partial : PowerPointPreviewState.Rendered,
                                 package.Fonts.Summary(partial ? "PowerPoint · 部分首页元素或格式未显示" : layoutOnly ? "PowerPoint · 模板版式" : package.Fonts.HasWarnings ? "PowerPoint" : null));
-                            content.NeedsDesktopFont = package.Fonts.Embedded.NeedsDesktop;
                             return content;
                         }
                         return MakeContent(title, text, notes, thumb, PowerPointPreviewState.Fallback,
@@ -84,10 +83,11 @@ namespace TrackpadForceClick
         private static string FindFirstSlide(PowerPointPackage package, string main, XmlElement presentation)
         {
             string first = null;
-            int hidden = 0;
+            int hidden = 0, scanned=0;
             foreach (var item in PowerPointPackage.Children(PowerPointPackage.Child(presentation, "sldIdLst"), "sldId"))
             {
                 package.Token.ThrowIfCancellationRequested();
+                if (++scanned>4096) break;
                 string id = LocalPreviewOffice.GetRelationshipId(item);
                 if (string.IsNullOrEmpty(id)) continue;
                 string path = package.Target(main, "slide", id);
@@ -150,6 +150,8 @@ namespace TrackpadForceClick
         private const int XmlLimit = 4 * 1024 * 1024;
         private readonly ZipArchive archive;
         private readonly Dictionary<string, XmlElement> parts = new Dictionary<string, XmlElement>(StringComparer.Ordinal);
+        private readonly Dictionary<string,Dictionary<string,string>> relationships =
+            new Dictionary<string,Dictionary<string,string>>(StringComparer.Ordinal);
         private readonly PreviewXmlBudget xmlBudget = new PreviewXmlBudget(16 * 1024 * 1024);
         internal readonly CancellationToken Token;
 
@@ -191,17 +193,31 @@ namespace TrackpadForceClick
 
         internal string Target(string parent, string role, string id = null)
         {
-            if (parent == null) return null;
-            var links = Read(LocalPreviewOffice.RelationshipsPath(parent), optional: true);
-            foreach (XmlElement item in Children(links, "Relationship"))
+            Token.ThrowIfCancellationRequested();
+            if (parent==null) return null;
+            Dictionary<string,string> index;
+            if (!relationships.TryGetValue(parent,out index))
             {
-                if ((id != null && !string.Equals(item.GetAttribute("Id"), id, StringComparison.Ordinal)) ||
-                    !item.GetAttribute("Type").EndsWith("/" + role, StringComparison.Ordinal) ||
-                    string.Equals(item.GetAttribute("TargetMode"), "External", StringComparison.OrdinalIgnoreCase))
-                    continue;
-                return LocalPreviewOffice.ResolvePart(parent, item.GetAttribute("Target"));
+                var links=Read(LocalPreviewOffice.RelationshipsPath(parent),optional:true);
+                index=new Dictionary<string,string>(StringComparer.Ordinal);
+                foreach (XmlElement item in Children(links,"Relationship"))
+                {
+                    Token.ThrowIfCancellationRequested();
+                    if (string.Equals(item.GetAttribute("TargetMode"),"External",StringComparison.OrdinalIgnoreCase)) continue;
+                    string type=item.GetAttribute("Type");
+                    int slash=type.LastIndexOf('/');
+                    if (slash<0 || slash==type.Length-1) continue;
+                    string key=type.Substring(slash+1), raw=item.GetAttribute("Target");
+                    // Keep the first match both for role-only and explicit-ID lookups.
+                    if (!index.ContainsKey(key)) index.Add(key,raw);
+                    key+="\0"+item.GetAttribute("Id");
+                    if (!index.ContainsKey(key)) index.Add(key,raw);
+                }
+                relationships.Add(parent,index);
             }
-            return null;
+            string destination;
+            return index.TryGetValue(id==null ? role : role+"\0"+id,out destination) ?
+                LocalPreviewOffice.ResolvePart(parent,destination) : null;
         }
 
         internal static XmlElement Child(XmlElement container, string name)

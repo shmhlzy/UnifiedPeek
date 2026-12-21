@@ -34,7 +34,6 @@ namespace TrackpadForceClick
         internal static DwgRaster Read(string path, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            if (LoginStartup.IsAdministrator) return ReadDesktop(path, token);
             if (!SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty) return Failure(LocalPreviewIssue.DwgRenderRestricted);
             using (var runtime=new SurfacePenPeek.PinnedPath())
             {
@@ -42,18 +41,6 @@ namespace TrackpadForceClick
                 if (missing != null) return missing;
                 return ReadWorker(path,token);
             }
-        }
-
-        internal static DwgRaster ReadDesktop(string path, CancellationToken token)
-        {
-            try
-            {
-                return DesktopPreviewWorker.Read(DesktopRead.Drawing, path,
-                    PreviewNetwork.IsReading ? 60000 : LocalTimeoutMs, token, ReadResult);
-            }
-            catch (UnauthorizedAccessException) { return Failure(LocalPreviewIssue.DwgRenderRestricted); }
-            catch (TimeoutException) { return Failure(LocalPreviewIssue.DwgRenderTimeout); }
-            catch (IOException) { return Failure(LocalPreviewIssue.DwgRenderFailed); }
         }
 
         private static DwgRaster ReadWorker(string path, CancellationToken token)
@@ -121,7 +108,7 @@ namespace TrackpadForceClick
                 if (!SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty) raster.Issue = LocalPreviewIssue.DwgRenderRestricted;
                 else
                 {
-                    if(waitForJob && Console.OpenStandardInput().ReadByte()!=1)return true;
+                    if(waitForJob && !PreviewJob.ReadGate(Console.OpenStandardInput()))return true;
                     using(var self=Process.GetCurrentProcess())
                     using(var ownJob=waitForJob ? null : PreviewJob.Attach(self,WorkerMemoryMiB,false))
                     using(var runtime=new SurfacePenPeek.PinnedPath())
@@ -144,23 +131,6 @@ namespace TrackpadForceClick
             }
             catch (IOException) { }
             return true;
-        }
-
-        // The desktop worker is already disposable, attached to a job and non-elevated.
-        internal static void WriteDesktopDrawing(string path, BinaryWriter output)
-        {
-            if (!LocalPreviewCad.IsDwg(path) || !SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty)
-                throw new InvalidDataException();
-            using (var runtime = new SurfacePenPeek.PinnedPath())
-            {
-                var raster = CheckRuntime(runtime);
-                if (raster == null)
-                {
-                    raster = Failure(LocalPreviewIssue.DwgRenderFailed);
-                    Render(path, raster);
-                }
-                WriteResult(output, raster);
-            }
         }
 
         internal static LocalPreviewIssue WorkerFailure(Exception error, bool remote)

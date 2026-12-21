@@ -49,8 +49,9 @@ namespace TrackpadForceClick
             }
         }
 
-        internal static void Register(string userSid, string sourceExe, ElevatedTaskKind kind = ElevatedTaskKind.Logon)
+        internal static void Register(string userSid, string sourceExe, ElevatedTaskKind kind)
         {
+            if (kind!=ElevatedTaskKind.Manual) throw new InvalidOperationException("仅允许登记妙控板助手。");
             VerifyCurrentUser(userSid, true);
             using (var scheduler = new Scheduler())
             {
@@ -91,61 +92,35 @@ namespace TrackpadForceClick
             }
         }
 
-        internal static bool RunManual(string userSid, string expectedExecutable)
+        internal static string StartPad(string userSid, string expectedExecutable)
         {
             VerifyCurrentUser(userSid, false);
             int session;
             using (var current = Process.GetCurrentProcess()) session = current.SessionId;
-            if (session <= 0) return false;
-
+            if (session <= 0) return null;
             using (var scheduler = new Scheduler())
             {
                 string executable;
                 object task = scheduler.GetManagedTask(userSid, ElevatedTaskKind.Manual, out executable);
                 try
                 {
-                    if (task == null || !(bool)((dynamic)task).Enabled) return false;
-                    if (!SamePackage((string)((dynamic)task).Xml, expectedExecutable)) return false;
-                    var files = RuntimeFiles(expectedExecutable);
-                    string payloadId = HashPayload(files, true);
-                    string destination = Path.Combine(UserRuntimeRoot(userSid), payloadId);
-                    if (!string.Equals(Path.Combine(destination, ExecutableName), executable, StringComparison.OrdinalIgnoreCase))
-                        return false;
-
-                    ValidateProtectedRuntime(userSid, destination, files.Count == 3 + CadFiles.Length, payloadId);
-
+                    if (task == null || !(bool)((dynamic)task).Enabled) return null;
+                    string directory=CurrentCopy(userSid);
+                    if (!IsCurrentRegistration((string)((dynamic)task).Xml,executable,expectedExecutable,directory))
+                        return null;
+                    VerifyRoot(UserRuntimeRoot(userSid));
+                    ReadCopy(directory,PadId(),ValidateDirectory,ValidateProtectedFile);
                     // Only the calling account's interactive session and the registered action.
-                    object running = ((dynamic)task).RunEx(null, UseSessionId | UserSidFlag, session, userSid);
-                    try { return running != null; }
+                    object running=null;
+                    try { running=((dynamic)task).RunEx(null,UseSessionId|UserSidFlag,session,userSid); }
+                    catch (COMException ex)
+                    {
+                        if (ex.ErrorCode!=unchecked((int)0x8004131f)) throw; // SCHED_E_ALREADY_RUNNING
+                    }
                     finally { Release(running); }
-                }
-                finally { Release(task); }
-            }
-        }
-
-        // Only a registered, protected copy can use this indirection. The task's
-        // fixed executable, arguments and working directory stay independent of
-        // the portable data path. No caller-provided directory is accepted.
-        internal static string PackageForLaunch(string userSid, string executable, ElevatedTaskKind kind)
-        {
-            string payload;
-            if (!MatchesProtectedExecutable(executable, userSid, out payload)) return executable;
-            VerifyCurrentUser(userSid, true);
-            using (var scheduler = new Scheduler())
-            {
-                string registered;
-                object task = scheduler.GetManagedTask(userSid, kind, out registered);
-                try
-                {
-                    if (task == null || !string.Equals(registered, executable, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidOperationException("管理员任务与当前版本不一致。");
-                    string package = TaskPackage((string)((dynamic)task).Xml);
-                    if (package == null || !File.Exists(package))
-                        throw new FileNotFoundException("原便携包已移动，请重新设置启动权限。");
-                    SurfacePenPeek.SettingsFile.VerifyPath(package, true);
-                    if (HashPayload(RuntimeFiles(package), true) != Path.GetFileName(payload))
-                        throw new IOException("便携包已更新，请从新目录重新启动并授权。");
-                    return package;
+                    // RunEx may have ignored a duplicate. Only an authenticated
+                    // connection to this validated image can establish readiness.
+                    return executable;
                 }
                 finally { Release(task); }
             }
@@ -166,39 +141,6 @@ namespace TrackpadForceClick
         internal static bool SamePackage(string xml, string path)
         {
             return string.Equals(TaskPackage(xml), path, StringComparison.OrdinalIgnoreCase);
-        }
-
-        internal static bool IsProtectedManualLaunchForUser(string userSid, string executable)
-        {
-            try
-            {
-                VerifyCurrentUser(userSid, true);
-                string payload;
-                if (!MatchesProtectedExecutable(executable, userSid, out payload)) return false;
-                ValidateProtectedRuntime(userSid, payload, RuntimeFiles(executable).Count == 3 + CadFiles.Length, Path.GetFileName(payload));
-                return true;
-            }
-            catch (UnauthorizedAccessException) { return false; }
-            catch (IOException) { return false; }
-            catch (ArgumentException) { return false; }
-        }
-
-        internal static bool IsTrustedArchiveRuntime(string executable)
-        {
-            using (var identity = WindowsIdentity.GetCurrent())
-            {
-                string userSid = identity.User.Value;
-                try
-                {
-                    string payload;
-                    if (!MatchesProtectedExecutable(executable, userSid, out payload)) return false;
-                    ValidateProtectedRuntime(userSid, payload, true, Path.GetFileName(payload));
-                    return true;
-                }
-                catch (UnauthorizedAccessException) { return false; }
-                catch (IOException) { return false; }
-                catch (ArgumentException) { return false; }
-            }
         }
 
         internal static string TaskName(string userSid, ElevatedTaskKind kind = ElevatedTaskKind.Logon)
@@ -240,6 +182,8 @@ namespace TrackpadForceClick
 </Task>");
             var ns = TaskNamespaces(xml);
             bool manual = kind == ElevatedTaskKind.Manual;
+            bool pad=Path.GetFileName(executablePath)==PadWire.Image;
+            if (pad && (!manual || string.IsNullOrEmpty(package))) throw new ArgumentException("无效的妙控板授权。");
             if (package != null)
             {
                 var source = xml.CreateElement("Source", TaskNamespace);
@@ -250,14 +194,14 @@ namespace TrackpadForceClick
             if (manual)
             {
                 xml.SelectSingleNode("t:Task/t:RegistrationInfo/t:Description", ns).InnerText =
-                    "UnifiedPeek 当前用户的按需管理员启动。";
+                    pad ? "UnifiedPeek 妙控板按压识别与振动反馈。文件预览始终使用普通权限。" : "UnifiedPeek 当前用户的按需管理员启动。";
                 xml.DocumentElement.RemoveChild(xml.SelectSingleNode("t:Task/t:Triggers", ns));
                 xml.SelectSingleNode("t:Task/t:Settings/t:AllowStartOnDemand", ns).InnerText = "true";
             }
             else xml.SelectSingleNode("t:Task/t:Triggers/t:LogonTrigger/t:UserId", ns).InnerText = userSid;
             xml.SelectSingleNode("t:Task/t:Principals/t:Principal/t:UserId", ns).InnerText = userSid;
             xml.SelectSingleNode("t:Task/t:Actions/t:Exec/t:Command", ns).InnerText = executablePath;
-            xml.SelectSingleNode("t:Task/t:Actions/t:Exec/t:Arguments", ns).InnerText = manual ? ManualArgument : TrayArgument;
+            xml.SelectSingleNode("t:Task/t:Actions/t:Exec/t:Arguments", ns).InnerText = pad ? PadWire.Switch+" "+PadWire.PackageId(package) : manual ? ManualArgument : TrayArgument;
             xml.SelectSingleNode("t:Task/t:Actions/t:Exec/t:WorkingDirectory", ns).InnerText = Path.GetDirectoryName(executablePath);
             return xml.OuterXml;
         }
@@ -356,7 +300,13 @@ namespace TrackpadForceClick
             bool manual = kind == ElevatedTaskKind.Manual;
             string demands = Text(xml, "t:Task/t:Settings/t:AllowStartOnDemand", ns);
             bool allowsDemand = demands == null || demands == "true" || demands == "1";
-            if (principal == null || exec == null ||
+            if (principal==null || exec==null) return false;
+            string path = Text(exec, "t:Command", ns);
+            bool pad=Path.GetFileName(path)==PadWire.Image;
+            string source=pad ? TaskPackage(taskXml) : null;
+            if (pad && (!manual || source==null)) return false;
+            string args=pad ? PadWire.Switch+" "+PadWire.PackageId(source) : manual ? ManualArgument : TrayArgument;
+            if (
                 xml.SelectNodes("t:Task/t:Actions/*", ns).Count != 1 ||
                 xml.SelectNodes("t:Task/t:Principals/*", ns).Count != 1 ||
                 xml.SelectNodes("t:Task/t:Triggers/*", ns).Count != (manual ? 0 : 1) ||
@@ -364,9 +314,8 @@ namespace TrackpadForceClick
                 !MatchesSid(Text(principal, "t:UserId", ns), userSid) ||
                 Text(principal, "t:LogonType", ns) != "InteractiveToken" ||
                 Text(principal, "t:RunLevel", ns) != "HighestAvailable" ||
-                Text(exec, "t:Arguments", ns) != (manual ? ManualArgument : TrayArgument))
+                Text(exec, "t:Arguments", ns) != args)
                 return false;
-            string path = Text(exec, "t:Command", ns);
             string payload;
             if (!MatchesProtectedExecutable(path, userSid, out payload) ||
                 !string.Equals(Text(exec, "t:WorkingDirectory", ns), payload, StringComparison.OrdinalIgnoreCase))
@@ -380,7 +329,7 @@ namespace TrackpadForceClick
             payload = null;
             if (string.IsNullOrEmpty(executable) || !Path.IsPathRooted(executable) ||
                 !string.Equals(executable, Path.GetFullPath(executable), StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(Path.GetFileName(executable), ExecutableName, StringComparison.OrdinalIgnoreCase))
+                (Path.GetFileName(executable)!=PadWire.Image && !string.Equals(Path.GetFileName(executable), ExecutableName, StringComparison.OrdinalIgnoreCase)))
                 return false;
             payload = Path.GetDirectoryName(executable);
             return IsPayloadId(Path.GetFileName(payload)) &&
@@ -471,82 +420,58 @@ namespace TrackpadForceClick
             return files;
         }
 
+        private static Stream AgentResource()
+        {
+            var image=typeof(ElevatedLoginTask).Assembly.GetManifestResourceStream(PadWire.Image);
+            if (image==null) throw new IOException("缺少妙控板助手。");
+            return image;
+        }
+
+        internal static string PadId()
+        {
+            using (var image=AgentResource())
+            using (var sha=SHA256.Create())
+            {
+                string hash=BitConverter.ToString(sha.ComputeHash(image));
+                return BitConverter.ToString(sha.ComputeHash(Encoding.ASCII.GetBytes(hash))).Replace("-","").ToLowerInvariant();
+            }
+        }
+
         private static string PrepareRuntime(string userSid, string sourceExe)
         {
-            using (ElevationGuard.PinRuntime(sourceExe))
-                return PublishVerifiedRuntime(userSid, sourceExe);
-        }
-
-        private static string PublishVerifiedRuntime(string userSid, string sourceExe)
-        {
-            ValidateProgramFilesAncestors();
-            var files = RuntimeFiles(sourceExe);
-            string payloadId = HashPayload(files, true);
-            string userRoot = UserRuntimeRoot(userSid);
-            string applicationRoot = Path.GetDirectoryName(userRoot);
-            EnsureProtectedDirectory(applicationRoot);
-            EnsureProtectedDirectory(userRoot);
-            string destination = Path.Combine(userRoot, payloadId);
-            if (!Directory.Exists(destination))
-                PublishRuntime(userRoot, destination, files, payloadId);
-            ValidateRuntime(destination, files.Count == 3 + CadFiles.Length, payloadId);
-            return Path.Combine(destination, ExecutableName);
-        }
-
-        private static void PublishRuntime(string userRoot, string destination, IList<string> sources, string payloadId)
-        {
-            string staging = Path.Combine(userRoot, "staging-" + Guid.NewGuid().ToString("N"));
-            EnsureProtectedDirectory(staging);
-            bool hasZip = sources.Count == 3 + CadFiles.Length;
-            try
+            using (ElevationGuard.PinCurrent(sourceExe))
             {
-                CopyProtectedFile(sources[0], Path.Combine(staging, ExecutableName));
-                for (int i = 0; i < CadFiles.Length; i++)
-                    CopyProtectedFile(sources[i + 1], Path.Combine(staging, CadFiles[i]));
-                if (hasZip)
+                ValidateProgramFilesAncestors();
+                string root=UserRuntimeRoot(userSid), id=PadId();
+                EnsureProtectedDirectory(Path.GetDirectoryName(root));
+                EnsureProtectedDirectory(root);
+                string destination=Path.Combine(root,id);
+                if (!Directory.Exists(destination))
                 {
-                    EnsureProtectedDirectory(Path.Combine(staging, "tools"));
-                    EnsureProtectedDirectory(Path.Combine(staging, ZipDirectory));
-                    CopyProtectedFile(sources[CadFiles.Length + 1], Path.Combine(staging, ZipDirectory, "7z.exe"));
-                    CopyProtectedFile(sources[CadFiles.Length + 2], Path.Combine(staging, ZipDirectory, "7z.dll"));
+                    string staging=Path.Combine(root,"staging-"+Guid.NewGuid().ToString("N"));
+                    EnsureProtectedDirectory(staging);
+                    try
+                    {
+                        var policy=new FileSecurity();
+                        Protect(policy,false);
+                        using (var source=AgentResource())
+                        using (var file=new FileStream(Path.Combine(staging,PadWire.Image),FileMode.CreateNew,
+                            FileSystemRights.Write,FileShare.None,8192,FileOptions.None,policy)) source.CopyTo(file);
+                        try { Directory.Move(staging,destination); }
+                        catch (IOException) { if (!Directory.Exists(destination)) throw; }
+                    }
+                    finally
+                    {
+                        if (Directory.Exists(staging))
+                        {
+                            File.Delete(Path.Combine(staging,PadWire.Image));
+                            Directory.Delete(staging,false);
+                        }
+                    }
                 }
-                ValidateRuntime(staging, hasZip, payloadId);
-                try { Directory.Move(staging, destination); }
-                catch (IOException) { if (!Directory.Exists(destination)) throw; }
+                ReadCopy(destination,id,ValidateDirectory,ValidateProtectedFile);
+                return Path.Combine(destination,PadWire.Image);
             }
-            finally { TryDeleteStaging(staging); }
-        }
-
-        private static void ValidateRuntime(string directory, bool hasZip, string payloadId)
-        {
-            ValidateDirectory(directory);
-            var files = new List<string> { Path.Combine(directory, ExecutableName) };
-            foreach (string dll in CadFiles) files.Add(Path.Combine(directory, dll));
-            if (hasZip)
-            {
-                ValidateDirectory(Path.Combine(directory, "tools"));
-                string zip = Path.Combine(directory, ZipDirectory);
-                ValidateDirectory(zip);
-                files.Add(Path.Combine(zip, "7z.exe"));
-                files.Add(Path.Combine(zip, "7z.dll"));
-            }
-            foreach (string file in files)
-            {
-                RejectReparsePoint(file);
-                CheckProtection(File.GetAccessControl(file, AccessControlSections.Access | AccessControlSections.Owner), file);
-            }
-            if (HashPayload(files, hasZip) != payloadId)
-                throw new IOException("管理员登录启动文件与当前版本不一致。");
-        }
-
-        private static void ValidateProtectedRuntime(string userSid, string directory, bool hasZip, string payloadId)
-        {
-            ValidateProgramFilesAncestors();
-            string userRoot = UserRuntimeRoot(userSid);
-            string applicationRoot = Path.GetDirectoryName(userRoot);
-            ValidateDirectory(applicationRoot);
-            ValidateDirectory(userRoot);
-            ValidateRuntime(directory, hasZip, payloadId);
         }
 
         internal static void ValidateProgramFilesAncestors()
@@ -638,16 +563,6 @@ namespace TrackpadForceClick
                 throw new IOException("管理员登录启动路径包含重解析点：" + path);
         }
 
-        private static void CopyProtectedFile(string source, string destination)
-        {
-            var policy = new FileSecurity();
-            Protect(policy, false);
-            using (var input = File.OpenRead(source))
-            using (var output = new FileStream(destination, FileMode.CreateNew, FileSystemRights.Write,
-                FileShare.None, 8192, FileOptions.None, policy))
-                input.CopyTo(output);
-        }
-
         private static void Protect(FileSystemSecurity policy, bool directory)
         {
             policy.SetOwner(Administrators);
@@ -676,28 +591,6 @@ namespace TrackpadForceClick
                 if (rule.AccessControlType == AccessControlType.Allow && (rule.FileSystemRights & mutableRights) != 0 &&
                     !Administrators.Equals(rule.IdentityReference) && !SystemAccount.Equals(rule.IdentityReference))
                     throw new UnauthorizedAccessException("管理员登录启动路径允许普通权限写入：" + path);
-        }
-
-        private static void TryDeleteStaging(string directory)
-        {
-            try
-            {
-                if (!Directory.Exists(directory)) return;
-                string zip = Path.Combine(directory, ZipDirectory);
-                if (Directory.Exists(zip))
-                {
-                    File.Delete(Path.Combine(zip, "7z.exe"));
-                    File.Delete(Path.Combine(zip, "7z.dll"));
-                    Directory.Delete(zip);
-                }
-                string tools = Path.Combine(directory, "tools");
-                if (Directory.Exists(tools)) Directory.Delete(tools);
-                foreach (string dll in CadFiles) File.Delete(Path.Combine(directory, dll));
-                File.Delete(Path.Combine(directory, ExecutableName));
-                Directory.Delete(directory);
-            }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
         }
 
         private static void Release(object value)

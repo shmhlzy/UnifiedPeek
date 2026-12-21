@@ -203,7 +203,7 @@ namespace KeyboardPeek
             }
             if (message.Msg == HotkeyMessage)
             {
-                if (registeredId != 0 && message.WParam.ToInt32() == registeredId) pressed();
+                if (registeredId != 0 && message.WParam.ToInt64() == registeredId) pressed();
                 return;
             }
             base.WndProc(ref message);

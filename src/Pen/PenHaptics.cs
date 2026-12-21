@@ -103,8 +103,10 @@ namespace SurfacePenPeek
                 lock (gate)
                 {
                     if (generation != current || disposed) return false;
-                    pointer = candidate;
-                    status = "已识别 Windows 笔触感控制器";
+                    if (pointer==null && (string.IsNullOrEmpty(status) || status=="等待首次触感请求"))
+                        status="已识别 Windows 笔触感控制器";
+                    pointer=candidate;
+                    Monitor.PulseAll(gate);
                     return true;
                 }
             }
@@ -192,6 +194,7 @@ namespace SurfacePenPeek
                             connectionGeneration = request.Generation;
                         }
                         if (bluetooth == null) bluetooth = GetBluetooth(request, bound == null);
+                        lock (gate) bound=pointer;
                         int remaining = RemainingMs(request);
                         if (remaining == 0)
                         {
@@ -216,6 +219,7 @@ namespace SurfacePenPeek
                                     retryBluetoothAt = Stopwatch.GetTimestamp() + Stopwatch.Frequency * BluetoothRetrySeconds;
                             unsuccessful = "蓝牙笔触感发送失败，错误码 " + DescribeSendError(error);
                         }
+                        lock (gate) bound=pointer;
                         if (bound != null && IsCurrent(request))
                         {
                             bool adjustable = bound.Play(request.Opening, request.Intensity);
@@ -254,7 +258,7 @@ namespace SurfacePenPeek
                 }
 
                 // Windows feedback can play while the synchronous HID discovery runs.
-                while (wait && findingBluetooth && readyBluetooth == null && IsCurrent(request))
+                while (wait && pointer==null && findingBluetooth && readyBluetooth == null && IsCurrent(request))
                 {
                     int remaining = RemainingMs(request);
                     if (remaining == 0) break;
@@ -578,7 +582,7 @@ namespace SurfacePenPeek
                         if (write.Wait(timeoutMs)) { error = 0; return true; }
                         write.ContinueWith(failed => Debug.WriteLine(failed.Exception), CancellationToken.None,
                             TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-                        // The Framework uses CancelIoEx for the specific overlapped write.
+                        // A failed write is followed by closing this connection in PlayQueued.
                         cancellation.Cancel();
                         error = 1460; // ERROR_TIMEOUT
                         return false;

@@ -40,76 +40,46 @@ namespace TrackpadForceClick
 
         private static int CheckOptions()
         {
-            int count = CheckOptions(new StartupOptions(false, false), false, false, LoginStartupMode.Off);
-            count += CheckOptions(new StartupOptions(false, true), false, true, LoginStartupMode.Off);
-            count += CheckOptions(new StartupOptions(true, false), true, false, LoginStartupMode.Ordinary);
-            count += CheckOptions(new StartupOptions(true, true), true, true, LoginStartupMode.Elevated);
-            count += CheckOptions(LoginStartup.ReadOptions(false, false, true), false, true, LoginStartupMode.Off);
-            count += CheckOptions(LoginStartup.ReadOptions(false, true, false), true, false, LoginStartupMode.Ordinary);
-            count += CheckOptions(LoginStartup.ReadOptions(true, false, true), true, true, LoginStartupMode.Elevated);
-            count += CheckOptions(LoginStartup.ReadOptions(true, true, false), true, true, LoginStartupMode.Elevated);
-            foreach (bool tray in new[] { false, true })
-            foreach (bool elevated in new[] { false, true })
-            foreach (bool optedIn in new[] { false, true })
+            int count=0;
+            foreach(bool logon in new[]{false,true})
+            foreach(bool grant in new[]{false,true})
+            foreach(bool nextLogon in new[]{false,true})
+            foreach(bool nextGrant in new[]{false,true})
             {
-                bool expected = optedIn && !elevated && !tray;
-                count += Check(LoginStartup.UseManualElevation(tray, elevated, optedIn) == expected,
-                    "Only an opted-in, unelevated manual launch requests an elevated instance.");
+                var prior=new StartupOptions(logon,grant);
+                var next=new StartupOptions(nextLogon,nextGrant);
+                count+=Check(LoginStartup.NeedsConfigurationElevation(prior,next)==(grant!=nextGrant),
+                    "Only changing the trackpad grant requires an elevated registration.");
             }
-            count += Check(LoginStartup.NeedsConfigurationElevation(new StartupOptions(false, false), new StartupOptions(false, true)),
-                "Enabling administrator launch alone requires authorization even with login startup off.");
-            count += Check(LoginStartup.NeedsConfigurationElevation(new StartupOptions(false, true), new StartupOptions(false, false)),
-                "Removing authorization for administrator launch requires permission to remove its task.");
-            count += Check(!LoginStartup.NeedsConfigurationElevation(new StartupOptions(false, false), new StartupOptions(true, false)),
-                "Ordinary login startup does not require administrator authorization.");
             return count;
-        }
-
-        private static int CheckOptions(StartupOptions options, bool logon, bool administrator, LoginStartupMode mode)
-        {
-            return Check(options.Logon == logon && options.Administrator == administrator && options.Mode == mode,
-                "The administrator preference is independent of automatic startup.");
         }
 
         private static int CheckTransitions()
         {
-            var off = LoginStartupMode.Off;
-            var ordinary = LoginStartupMode.Ordinary;
-            var elevated = LoginStartupMode.Elevated;
-            int count = CheckTransition(off, off, "write");
-            count += CheckTransition(off, ordinary, "write");
-            count += CheckTransition(ordinary, off, "write");
-            count += CheckTransition(ordinary, ordinary, "write");
-            count += CheckTransition(off, elevated, "register,write");
-            count += CheckTransition(ordinary, elevated, "register,write");
-            count += CheckTransition(elevated, ordinary, "write,remove");
-            count += CheckTransition(elevated, off, "write,remove");
-            count += CheckTransition(elevated, elevated, "write");
-            count += CheckTransition(ordinary, elevated, "register", "register");
-            count += CheckTransition(ordinary, elevated, "register,write,remove,restore", "write");
-            count += CheckTransition(elevated, ordinary, "write,remove,restore", "remove");
-            count += CheckTransition(ordinary, off, "write,restore", "write");
-            return count;
-        }
-
-        private static int CheckTransition(LoginStartupMode previous, LoginStartupMode desired, string expected,
-            string failAt = null)
-        {
-            var calls = new List<string>();
-            Action<string> call = delegate(string step) {
-                calls.Add(step);
-                if (step == failAt) throw new IOException("Synthetic startup failure for " + step);
-            };
-            bool failed = false;
-            try
+            int count=0;
+            foreach (bool fail in new[]{false,true})
             {
-                LoginStartup.ApplyMode(previous, desired,
-                    () => call("write"), () => call("restore"), () => call("register"), () => call("remove"));
+                bool restored=false,failed=false;
+                try { LoginStartup.ApplyUserSettings(()=>{if(fail)throw new IOException();},()=>restored=true); }
+                catch(IOException) { failed=true; }
+                count+=Check(failed==fail && fail==restored,"Ordinary Run and preferences rollback.");
             }
-            catch (IOException) { failed = true; }
-            return Check(failed == (failAt != null) && String.Join(",", calls) == expected,
-                String.Format("Startup transition {0} → {1}, failure at {2}: observed {3}.",
-                    previous, desired, failAt ?? "no step", String.Join(",", calls)));
+            string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                "UnifiedPeek Login Startup",UserSid,ElevatedLoginTask.PadId(),PadWire.Image);
+            const string package=@"C:\Test location & data\UnifiedPeek.exe";
+            var kind=ElevatedTaskKind.Manual;
+            string xml=ElevatedLoginTask.BuildTaskXml(UserSid,path,kind,package);
+            string match;
+            count+=Check(ElevatedLoginTask.MatchesTask(xml,UserSid,kind,out match) && match==path &&
+                ElevatedLoginTask.IsCurrentRegistration(xml,path,package,Path.GetDirectoryName(path)),
+                "Protected pad-only action recognized");
+            count+=Check(xml.Contains(PadWire.Switch+" "+PadWire.PackageId(package)) &&
+                !xml.Contains("--tray") && !xml.Contains("LogonTrigger"),"Fixed demand task without login trigger");
+            foreach (var bad in new[]{xml.Replace(PadWire.Switch,"--tray"),xml.Replace(PadWire.Switch,"--scheduled-manual"),
+                xml.Replace(PadWire.Image,"UnifiedPeek.exe"),xml.Replace(PadWire.Switch,PadWire.Switch+" $(Arg0)"),
+                xml.Replace("Test location","Another folder"),xml.Replace("HighestAvailable","LeastPrivilege")})
+                count+=Check(!ElevatedLoginTask.MatchesTask(bad,UserSid,kind,out match),"Reject mismatched pad binding");
+            return count;
         }
 
         private static int CheckManualTransitions()
@@ -239,7 +209,7 @@ namespace TrackpadForceClick
             int count = Check(ElevatedLoginTask.MatchesTask(genuine, UserSid, kind, out matchedPath) &&
                 String.Equals(executable, matchedPath, StringComparison.OrdinalIgnoreCase),
                 "The manual task must resolve only to the protected per-user payload.");
-            count += Check(!ElevatedLoginTask.IsProtectedManualLaunchForUser(UserSid, executable),
+            count += Check(!ElevatedLoginTask.IsCurrentRegistration(genuine,executable,PortableData.Executable,Path.GetDirectoryName(executable)),
                 "Calling the scheduled entry point with a foreign SID does not authorize it.");
             count += Check(!ElevatedLoginTask.MatchesTask(genuine, OtherSid, kind, out matchedPath) &&
                 !ElevatedLoginTask.MatchesTask(genuine, UserSid, ElevatedTaskKind.Logon, out matchedPath),

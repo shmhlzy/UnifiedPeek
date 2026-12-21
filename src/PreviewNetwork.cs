@@ -26,11 +26,20 @@ namespace TrackpadForceClick
         {
             if (string.IsNullOrEmpty(path)) return false;
             if (path.IndexOf('/')>=0) path=path.Replace('/','\\');
-            if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase) ||
-                path.StartsWith(@"\\.\UNC\", StringComparison.OrdinalIgnoreCase) ||
-                path.StartsWith(@"\\?\GLOBALROOT\Device\Mup\",StringComparison.OrdinalIgnoreCase) ||
-                path.StartsWith(@"\\?\GLOBALROOT\Device\LanmanRedirector\",StringComparison.OrdinalIgnoreCase)) return true;
-            if (path.StartsWith(@"\\?\", StringComparison.Ordinal) && path.Length >= 7 && path[5] == ':') path = path.Substring(4);
+            if (path.StartsWith(@"\\?\",StringComparison.Ordinal) || path.StartsWith(@"\\.\",StringComparison.Ordinal))
+            {
+                string rest=path.Substring(4);
+                if (rest.StartsWith(@"UNC\",StringComparison.OrdinalIgnoreCase) ||
+                    rest.StartsWith(@"Global\UNC\",StringComparison.OrdinalIgnoreCase) ||
+                    rest.StartsWith(@"GLOBALROOT\??\UNC\",StringComparison.OrdinalIgnoreCase) ||
+                    rest.StartsWith(@"GLOBALROOT\GLOBAL??\UNC\",StringComparison.OrdinalIgnoreCase) ||
+                    rest.StartsWith(@"GLOBALROOT\Device\RdpDr\",StringComparison.OrdinalIgnoreCase) ||
+                    rest.StartsWith(@"GLOBALROOT\Device\Mup\",StringComparison.OrdinalIgnoreCase) ||
+                    rest.StartsWith(@"GLOBALROOT\Device\LanmanRedirector\",StringComparison.OrdinalIgnoreCase) ||
+                    rest.StartsWith(@"GLOBALROOT\Device\WebDavRedirector\",StringComparison.OrdinalIgnoreCase)) return true;
+                if (rest.Length<3 || rest[1]!=':') return false;
+                path=rest;
+            }
             if (path.StartsWith(@"\\", StringComparison.Ordinal))
                 return !path.StartsWith(@"\\?\", StringComparison.Ordinal) && !path.StartsWith(@"\\.\", StringComparison.Ordinal);
             if (path.Length < 3 || path[1] != ':' || path[2] != '\\') return false;
@@ -50,19 +59,31 @@ namespace TrackpadForceClick
             catch (System.Security.SecurityException) { return false; }
         }
 
+        internal static string DrivePath(string path)
+        {
+            if (path.Length>=7 && path[5]==':' && (path[6]=='\\' || path[6]=='/') &&
+                (path.StartsWith(@"\\?\",StringComparison.Ordinal) || path.StartsWith(@"\\.\",StringComparison.Ordinal)))
+                return path.Substring(4);
+            return path;
+        }
+
         internal static string UniversalPath(string path)
         {
-            if (string.IsNullOrEmpty(path) || path.Length < 3 || path[1] != ':' || !IsRemote(path)) return path;
+            if (string.IsNullOrEmpty(path)) return path;
+            // WNetGetConnection expects a drive designator, even for an extended path.
+            // Keep the original spelling if Windows cannot confirm the mapping.
+            string drivePath=DrivePath(path);
+            if (drivePath.Length<3 || drivePath[1]!=':' || !IsRemote(drivePath)) return path;
             var remote = new StringBuilder(512);
             int size = remote.Capacity;
-            int result = WNetGetConnection(path.Substring(0, 2), remote, ref size);
+            int result = WNetGetConnection(drivePath.Substring(0, 2), remote, ref size);
             if (result == 234 && size > remote.Capacity && size <= 32768)
             {
                 remote = new StringBuilder(size);
-                result = WNetGetConnection(path.Substring(0, 2), remote, ref size);
+                result = WNetGetConnection(drivePath.Substring(0, 2), remote, ref size);
             }
             if (result != 0) return path;
-            return CommonPickerSelection.CanonicalPath(remote.ToString().TrimEnd('\\') + path.Substring(2).Replace('/','\\')) ?? path;
+            return CommonPickerSelection.CanonicalPath(remote.ToString().TrimEnd('\\') + drivePath.Substring(2).Replace('/','\\')) ?? path;
         }
 
         internal static LocalPreviewIssue Issue(int error)
@@ -141,8 +162,9 @@ namespace TrackpadForceClick
             }
             finally
             {
-                if (!completion.Task.IsCompleted) source.Cancel();
-                DisposeWhenFinished(completion.Task, source);
+                try { if (!completion.Task.IsCompleted) source.Cancel(); }
+                catch (AggregateException ex) { Debug.WriteLine(ex); }
+                finally { DisposeWhenFinished(completion.Task,source); }
             }
         }
 

@@ -21,7 +21,9 @@ namespace TrackpadForceClick
         private const int ReleaseDeadlineMs = 170;
         private readonly object gate = new object();
         private readonly Action<string> log;
-        private readonly HapticBroker broker;
+#if !TRACKPAD_HELPER
+        private volatile HapticBroker broker;
+#endif
         private readonly Func<IntPtr,bool,bool> addressable;
         private readonly Func<int,bool,bool,Func<bool>,int> send;
         private readonly Func<uint,bool,bool,Func<bool>,int> sendWave;
@@ -49,16 +51,26 @@ namespace TrackpadForceClick
             Func<uint,bool,bool,Func<bool>,int> sendWave = null)
         {
             this.log = log ?? delegate { };
+#if !TRACKPAD_HELPER
             broker = new HapticBroker(this.log);
+#endif
             this.addressable = addressable;
             this.send = send ?? Send;
             this.sendWave = sendWave;
         }
 
+#if !TRACKPAD_HELPER
         public static bool RunHelperIfRequested(string[] args) { return HapticBroker.RunHelperIfRequested(args); }
         public bool SessionAccessActive { get { return broker.Active; } }
         public void EnableSessionAccess() { broker.Enable(); }
+        public void EndSessionAccess()
+        {
+            var previous=broker;
+            broker=new HapticBroker(log);
+            previous.Dispose();
+        }
 
+#endif
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security,
             uint disposition, uint flags, IntPtr template);
@@ -309,13 +321,17 @@ namespace TrackpadForceClick
             Func<bool> permit = delegate { return PermitSubmission(request); };
             if (request.Waveform == 0) return send(request.Strength, request.Bluetooth, release, permit);
             if (sendWave != null) return sendWave(request.Waveform, request.Bluetooth, release, permit);
+#if !TRACKPAD_HELPER
             if (broker.Active) return broker.FireWave(request.Waveform, request.Bluetooth, release, request.PairsRelease, permit);
+#endif
             return PulseWave(request.Waveform, request.Bluetooth, release, permit);
         }
 
         private int Send(int strength, bool bluetooth, bool release, Func<bool> permit)
         {
+#if !TRACKPAD_HELPER
             if (broker.Active) return broker.Fire(strength,bluetooth,release,permit);
+#endif
             return PulseStage(strength,bluetooth,release,permit);
         }
 
@@ -395,7 +411,9 @@ namespace TrackpadForceClick
         public void Dispose()
         {
             lock (gate) { disposed = true; ++generation; pendingPress = pendingRelease = currentPress = null; Monitor.PulseAll(gate); }
+#if !TRACKPAD_HELPER
             broker.Dispose();
+#endif
         }
     }
 }

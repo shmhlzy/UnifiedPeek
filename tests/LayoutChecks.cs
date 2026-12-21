@@ -45,7 +45,7 @@ namespace TrackpadForceClick
                     !administrator.Enabled || administrator.Checked)
                     throw new InvalidDataException("The administrator option must be opt-in and appear directly below login startup.");
                 var permission = (Label)general.Controls["PermissionNotice"];
-                if (permission == null || !permission.Text.Contains("管理员") || !permission.Text.Contains("深按预览") ||
+                if (permission == null || !permission.Text.Contains("管理员") || !permission.Text.Contains("普通权限") ||
                     !permission.Text.Contains("第二段振动反馈") || general.GetRow(permission) != general.GetRow(administrator) + 1)
                     throw new InvalidDataException("Permission implications must be visible just below the launch preference.");
                 var moving = (Label)general.Controls["PortableStartupNotice"];

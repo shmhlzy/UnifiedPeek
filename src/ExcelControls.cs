@@ -86,7 +86,7 @@ namespace TrackpadForceClick
                 string address = reader.GetAttribute("sqref");
                 if (address != null) { AddList(address); return; }
             }
-            if (objects.Count >= MaxObjects || lists.Count >= 512) { uncertain = true; return; }
+            if (name=="control" ? objects.Count>=MaxObjects : lists.Count>=512) { uncertain = true; return; }
             try
             {
                 var element = budget.ReadElement(reader, token);

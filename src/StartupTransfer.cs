@@ -17,7 +17,7 @@ namespace TrackpadForceClick
         internal string Describe()
         {
             string path=Source ?? File;
-            return (Kind==ElevatedTaskKind.Manual ? "手动管理员授权" : "管理员登录任务")+
+            return (Kind==ElevatedTaskKind.Manual ? (Path.GetFileName(File)==PadWire.Image ? "妙控板助手授权" : "旧版手动管理员授权") : "旧版管理员登录任务")+
                 (Enabled ? "" : "（已禁用）")+"\r\n    "+path;
         }
     }
@@ -124,6 +124,7 @@ namespace TrackpadForceClick
             string action=null;
             if (register)
             {
+                if (kind!=ElevatedTaskKind.Manual) throw new IOException("不再登记管理员托盘。");
                 action=PrepareRuntime(sid,typeof(ElevatedLoginTask).Assembly.Location);
                 if (!string.Equals(Path.GetDirectoryName(action),CurrentCopy(sid),StringComparison.OrdinalIgnoreCase))
                     throw new IOException("便携包内容已改变，请从新目录重启。");
@@ -171,14 +172,22 @@ namespace TrackpadForceClick
             var logon=ReadBinding(sid,ElevatedTaskKind.Logon,dir);
             if(!UpdatePackage.IsHash(expected) || expected!=RenewalDigest(PortableData.Executable,manual,logon,false))
                 throw new IOException("原启动任务有变化，未迁移。");
-            RenewPair(manual,logon,(old,undo)=>ReplaceBinding(sid,old.Kind,old,true,old.Enabled,undo));
+            RenewPair(manual,logon,
+                (kind,old,register,enabled,undo)=>ReplaceBinding(sid,kind,old,register,enabled,undo),
+                LoginStartup.RestoreOrdinaryLogon);
         }
 
-        internal static void RenewPair(StartupBinding manual,StartupBinding logon,Action<StartupBinding,Stack<Action>> replace)
+        internal static void RenewPair(StartupBinding manual,StartupBinding logon,
+            Action<ElevatedTaskKind,StartupBinding,bool,bool,Stack<Action>> replace, Action<Stack<Action>> ordinary)
         {
             TransferTransaction.Run(undo=>{
-                if(manual!=null)replace(manual,undo);
-                if(logon!=null)replace(logon,undo);
+                if (manual!=null || StartupMigration.Active(logon))
+                    replace(ElevatedTaskKind.Manual,manual,true,manual!=null ? manual.Enabled : true,undo);
+                if (logon!=null)
+                {
+                    if (logon.Enabled) ordinary(undo);
+                    replace(ElevatedTaskKind.Logon,logon,false,false,undo);
+                }
             });
         }
     }

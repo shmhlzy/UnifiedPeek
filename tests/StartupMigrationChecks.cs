@@ -66,7 +66,7 @@ namespace TrackpadForceClick
             catch(IOException){failed=true;}
             Check(failed && saved.Values.All(s=>s==Previous),"late failure restores both");
             review.Execute(digest,proposed,write,delegate{});
-            Check(saved.Values.All(s=>s==Current),"take over both");
+            Check(saved[ElevatedTaskKind.Manual]==Current && saved[ElevatedTaskKind.Logon]==null,"only pad task survives migration");
             review.Execute(digest,null,write,delegate{});
             Check(saved.Values.All(s=>s==null),"remove old pair only");
             review.Logon.IsCurrent=true;

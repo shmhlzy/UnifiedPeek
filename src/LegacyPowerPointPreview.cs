@@ -82,6 +82,7 @@ namespace TrackpadForceClick
         private readonly byte[] data;
         private readonly Dictionary<int, int> directory = new Dictionary<int, int>();
         private readonly Dictionary<int, string> fonts = new Dictionary<int, string>();
+        private long pictureBytes=PreviewRaster.DocumentBytes;
         private readonly Dictionary<int, BitmapSource> pictures = new Dictionary<int, BitmapSource>();
         private readonly List<Record> blips = new List<Record>();
         private readonly HashSet<TextBlock> drawnText = new HashSet<TextBlock>();
@@ -154,6 +155,7 @@ namespace TrackpadForceClick
 
         private int ReadDirectory(int position)
         {
+            var visited=new HashSet<int>();
             int document = -1;
             for (int edits = 0; edits < 256; edits++)
             {
@@ -166,23 +168,34 @@ namespace TrackpadForceClick
                     document = B.I32(data, offset + 16);
                     if (edit.Length >= 32 && B.I32(data, offset + 28) != 0) throw LocalPreviewLegacyOffice.Password();
                 }
-                Record persist = At(data, B.I32(data, offset + 12), data.Length);
-                if (persist.Type != PersistDirectory) throw new InvalidDataException("PowerPoint 保存对象目录无效。");
-                for (int at = persist.Start; at <= persist.End - 4;)
-                {
-                    int entry = B.I32(data, at);
-                    int id = entry & 0xfffff, count = (int)((uint)entry >> 20);
-                    at += 4;
-                    if (count <= 0 || count > (persist.End - at) / 4 || directory.Count > 48000)
-                        throw new InvalidDataException("PowerPoint 保存对象条目无效。");
-                    for (int i = 0; i < count; i++, at += 4)
-                        if (!directory.ContainsKey(id + i)) directory.Add(id + i, B.I32(data, at));
-                }
+                int directoryOffset=B.I32(data,offset+12);
+                if (visited.Add(directoryOffset))
+                    ReadPersist(At(data,directoryOffset,data.Length));
                 int previous = B.I32(data, offset + 8);
                 if (previous == 0 || previous >= position) break;
                 position = previous;
             }
             return document;
+        }
+
+        private void ReadPersist(Record persist)
+        {
+            if (persist.Type!=PersistDirectory) throw new InvalidDataException("PowerPoint 保存对象目录无效。");
+            for (int at=persist.Start;at<=persist.End-4;)
+            {
+                token.ThrowIfCancellationRequested();
+                int entry=B.I32(data,at);
+                int id=entry & 0xfffff, count=(int)((uint)entry>>20);
+                at+=4;
+                if (count<=0 || count>(persist.End-at)/4 || directory.Count>48000)
+                    throw new InvalidDataException("PowerPoint 保存对象条目无效。");
+                for (int i=0;i<count;i++,at+=4)
+                {
+                    if ((i & 255)==0) token.ThrowIfCancellationRequested();
+                    if (directory.ContainsKey(id+i)) continue;
+                    directory.Add(id+i,B.I32(data,at));
+                }
+            }
         }
 
         private Record FindMaster(Record doc, int id)
@@ -569,8 +582,8 @@ namespace TrackpadForceClick
                 }
                 if (raster.Type == 0xf01d || raster.Type == 0xf01e || raster.Type == 0xf02a)
                 {
-                    output = PreviewRaster.Read(raster.Data, raster.Start + 17, raster.Length - 17, 1200) ??
-                        PreviewRaster.Read(raster.Data, raster.Start + 33, raster.Length - 33, 1200);
+                    output = PreviewRaster.Read(raster.Data, raster.Start + 17, raster.Length - 17, 1200,ref pictureBytes) ??
+                        PreviewRaster.Read(raster.Data, raster.Start + 33, raster.Length - 33, 1200,ref pictureBytes);
                 }
             }
             pictures.Add(id, output);

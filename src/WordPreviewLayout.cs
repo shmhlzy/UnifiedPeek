@@ -52,6 +52,7 @@ namespace TrackpadForceClick
         private readonly CancellationToken token;
         private readonly bool detailed;
         private readonly Dictionary<string, XmlElement> styles = new Dictionary<string, XmlElement>(StringComparer.Ordinal);
+        private long pictureBytes=PreviewRaster.DocumentBytes;
         private readonly Dictionary<string, BitmapSource> pictures = new Dictionary<string, BitmapSource>(StringComparer.Ordinal);
         private readonly PreviewPartBudget artwork = new PreviewPartBudget(12 * 1024 * 1024);
         private readonly XmlElement defaultParagraph, defaultLetter;
@@ -697,7 +698,7 @@ namespace TrackpadForceClick
             if (source.GetElementsByTagName("anchor", "*").Count > 0) Partial = true;
             var blip = source.GetElementsByTagName("blip", "*").Item(0) as XmlElement;
             string id = Xml.Attribute(blip, "embed");
-            if (id.Length == 0 || pictures.Count >= 16) return null;
+            if (id.Length == 0) return null;
             string target = LocalPreviewOffice.FindTarget(relationships, main, id, "image");
             if (target == null) return null;
             var entry = LocalPreviewOffice.Part(archive, target);
@@ -708,6 +709,7 @@ namespace TrackpadForceClick
             BitmapSource image;
             if (!pictures.TryGetValue(target, out image))
             {
+                if (pictures.Count>=16 || pictureBytes<4) return null;
                 image = DecodePicture(entry);
                 pictures.Add(target, image);
             }
@@ -725,21 +727,7 @@ namespace TrackpadForceClick
             {
                 using (var bytes = artwork.ReadBytes(entry, 5 * 1024 * 1024, token))
                 {
-                    if (!PreviewRaster.Embedded(bytes)) return null;
-                    var decoder = BitmapDecoder.Create(bytes, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-                    if (decoder.Frames.Count == 0) return null;
-                    var frame = decoder.Frames[0];
-                    if (frame.PixelWidth < 1 || frame.PixelHeight < 1 || (long)frame.PixelWidth * frame.PixelHeight > 24000000) return null;
-                    bytes.Position = 0;
-                    var image = new BitmapImage();
-                    image.BeginInit();
-                    image.CacheOption = BitmapCacheOption.OnLoad;
-                    image.StreamSource = bytes;
-                    if (frame.PixelWidth >= frame.PixelHeight && frame.PixelWidth > 1500) image.DecodePixelWidth = 1500;
-                    else if (frame.PixelHeight > 1500) image.DecodePixelHeight = 1500;
-                    image.EndInit();
-                    image.Freeze();
-                    return image;
+                    return PreviewRaster.Decode(bytes,1500,24000000,ref pictureBytes);
                 }
             }
             catch (IOException) { return null; }

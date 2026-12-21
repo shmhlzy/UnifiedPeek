@@ -25,6 +25,10 @@ namespace KeyboardPeek
                 {
                     VerifyPage(Render(executable, sample, 0), 0, red: true);
                     VerifyPage(Render(executable, sample, 1), 1, red: false);
+                    var gated="--trackpad-pdf-raster 0 128 128 "+Preview.QuoteItemPath(sample)+" --wait-for-job";
+                    Check(ReadWorkerOutput(executable,gated,10000,new byte[]{0}).Length==0,"PDF worker waits for parent job acknowledgement");
+                    VerifyPage(ReadWorkerOutput(executable,gated,10000,new byte[]{1}),0,red:true);
+                    VerifyPage(ReadWorkerOutput(executable,gated,10000,new byte[]{0xef,0xbb,0xbf,1}),0,red:true);
                     using (var input = OpenResponse(Render(executable, invalid, 0)))
                     {
                         Check(!input.ReadBoolean() && input.ReadByte() == (byte)LocalPreviewIssue.Unreadable,
@@ -32,7 +36,7 @@ namespace KeyboardPeek
                     }
                 }
                 Console.WriteLine("Tray instance present: packaged PDF worker rendered both pages and reported an invalid file.");
-                return 3;
+                return 6;
             }
             finally
             {

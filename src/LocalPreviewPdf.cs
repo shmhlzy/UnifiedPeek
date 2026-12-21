@@ -16,6 +16,8 @@ namespace TrackpadForceClick
 {
     internal static class LocalPreviewPdf
     {
+        private const int WorkerMemoryMiB=2048;
+        private const string WaitForJob="--wait-for-job";
         private const string WorkerArgument = "--trackpad-pdf-raster";
         private const int RasterSignature = 0x31504654;
         private const int WrongPassword = unchecked((int)0x8007052B);
@@ -32,7 +34,8 @@ namespace TrackpadForceClick
             PdfRaster raster;
             var startup = new ProcessStartInfo(Assembly.GetEntryAssembly().Location) {
                 Arguments = String.Format(CultureInfo.InvariantCulture, "{0} {1} {2} {3} {4}",
-                    WorkerArgument, pageIndex, bounds.Width, bounds.Height, Preview.QuoteItemPath(path)),
+                    WorkerArgument, pageIndex, bounds.Width, bounds.Height, Preview.QuoteItemPath(path))+" "+WaitForJob,
+                RedirectStandardInput=true,
                 UseShellExecute = false, WorkingDirectory = Environment.SystemDirectory,
                 RedirectStandardOutput = true,
                 CreateNoWindow = true,
@@ -42,12 +45,16 @@ namespace TrackpadForceClick
             using (var worker = Process.Start(startup))
             {
                 if (worker == null) throw new IOException("无法启动 PDF 预览。");
+                using (var job=AttachWorker(worker))
                 using (PreviewNetwork.WatchProcess(worker))
                 using (deadline.Token.Register(delegate { StopWorker(worker); }))
                 {
                     deadline.CancelAfter(PreviewNetwork.IsReading ? PreviewNetwork.TotalReadMs : RenderTimeoutMs);
                     try
                     {
+                        deadline.Token.ThrowIfCancellationRequested();
+                        worker.StandardInput.BaseStream.WriteByte(1);
+                        worker.StandardInput.Close();
                         using (var input = new BinaryReader(worker.StandardOutput.BaseStream))
                             raster = ReadRaster(input, bounds);
                         if (!worker.WaitForExit(750) || worker.ExitCode != 0)
@@ -79,11 +86,18 @@ namespace TrackpadForceClick
             };
         }
 
+        private static IDisposable AttachWorker(Process worker)
+        {
+            try { return PreviewJob.Attach(worker,WorkerMemoryMiB,true); }
+            catch { StopWorker(worker); throw; }
+        }
+
         internal static bool RunWorkerIfRequested(string[] args)
         {
             if (args.Length == 0 || args[0] != WorkerArgument) return false;
             int pageIndex, width, height;
-            if (args.Length != 5 || !int.TryParse(args[1], out pageIndex) ||
+            bool wait=args.Length==6 && args[5]==WaitForJob;
+            if ((!wait && args.Length != 5) || !int.TryParse(args[1], out pageIndex) ||
                 !int.TryParse(args[2], out width) || !int.TryParse(args[3], out height)) return true;
 
             PdfRaster raster = null;
@@ -91,7 +105,10 @@ namespace TrackpadForceClick
             try
             {
                 var size = new Size(Limit(width), Limit(height));
-                raster = Task.Run(delegate { return RenderPage(args[4], pageIndex, size); }).GetAwaiter().GetResult();
+                if (wait && !PreviewJob.ReadGate(Console.OpenStandardInput())) return true;
+                using (var self=Process.GetCurrentProcess())
+                using (var limiter=wait ? null : PreviewJob.Attach(self,WorkerMemoryMiB,false))
+                    raster = Task.Run(delegate { return RenderPage(args[4], pageIndex, size); }).GetAwaiter().GetResult();
             }
             catch (LocalPreviewReadException ex) { issue = ex.Issue; Debug.WriteLine(ex); }
             catch (Exception ex)

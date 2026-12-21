@@ -240,6 +240,7 @@ namespace TrackpadForceClick
             }
             catch (TimeoutException)
             {
+                token.ThrowIfCancellationRequested();
                 return new LocalPreviewContent { Kind = kind, Title = Path.GetFileName(path), Summary = "格式化排版超出预览时间上限" };
             }
         }

@@ -3,13 +3,9 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.IO.Pipes;
-using System.Runtime.InteropServices;
-using System.Security.Principal;
 using System.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using Microsoft.Win32.SafeHandles;
 using Size = System.Drawing.Size;
 
 namespace TrackpadForceClick
@@ -22,18 +18,6 @@ namespace TrackpadForceClick
         private const int TimeoutMs=4000, MaxSide=LocalPreviewCad.MaxPreviewEdge;
         [ThreadStatic] internal static string LastIssue;
         private static readonly SemaphoreSlim Slots=new SemaphoreSlim(2,2);
-
-        [DllImport("kernel32.dll",SetLastError=true)]
-        private static extern bool GetNamedPipeClientProcessId(SafePipeHandle handle,out uint pid);
-        [DllImport("kernel32.dll",SetLastError=true)]
-        private static extern bool GetNamedPipeServerProcessId(SafePipeHandle handle,out uint pid);
-
-        private static string Name(string id) { return "UnifiedPeek.EMF."+id; }
-        internal static string Arguments(string id)
-        {
-            if(!UpdatePackage.ValidId(id))throw new ArgumentException("无效的图元预览会话。");
-            return Argument+" "+id+" "+LoginStartup.CurrentSid()+" "+UpdateRunner.Pid.ToString(CultureInfo.InvariantCulture);
-        }
 
         private static int Remaining(Stopwatch clock)
         {
@@ -51,8 +35,6 @@ namespace TrackpadForceClick
 
         private static bool Write(Stream stream,byte[] bytes,Stopwatch clock)
         {
-            var pipe=stream as PipeStream;
-            if (pipe!=null) return ElevatedPipe.Write(pipe,bytes,Remaining(clock));
             stream.Write(bytes,0,bytes.Length);
             stream.Flush();
             return true;
@@ -60,8 +42,6 @@ namespace TrackpadForceClick
 
         private static bool Read(Stream stream,byte[] bytes,Stopwatch clock)
         {
-            var pipe=stream as PipeStream;
-            if (pipe!=null) return ElevatedPipe.ReadExact(pipe,bytes,Remaining(clock));
             int offset=0;
             while (offset<bytes.Length)
             {
@@ -101,24 +81,6 @@ namespace TrackpadForceClick
                 var clock=Stopwatch.StartNew();
                 using(var pin=ElevationGuard.PinWorkerCopy(PortableData.Executable))
                 {
-                    if (LoginStartup.IsAdministrator)
-                    {
-                        // The ordinary process owns the pipe. The elevated client never delegates
-                        // its identity or asks the desktop process to open a document by path.
-                        string id=Guid.NewGuid().ToString("N");
-                        ShellSelection.OpenMetafileWorker(id);
-                        using(var pipe=new NamedPipeClientStream(".",Name(id),PipeDirection.InOut,
-                            PipeOptions.Asynchronous,TokenImpersonationLevel.Anonymous))
-                        {
-                            pipe.Connect(Remaining(clock));
-                            uint pid;
-                            if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle,out pid) ||
-                                !string.Equals(ElevatedPipe.ProcessImage((int)pid),PortableData.Executable,StringComparison.OrdinalIgnoreCase))
-                            { LastIssue="child identity";return null; }
-                            using (token.Register(pipe.Dispose))
-                                return Exchange(pipe,pipe,data,limit,token,clock);
-                        }
-                    }
                     using(var child=Process.Start(new ProcessStartInfo(PortableData.Executable,Argument) {
                         UseShellExecute=false,WorkingDirectory=Environment.SystemDirectory,CreateNoWindow=true,
                         RedirectStandardInput=true,RedirectStandardOutput=true }))
@@ -148,24 +110,15 @@ namespace TrackpadForceClick
         internal static bool RunIfRequested(string[] args)
         {
             if(args.Length==0 || args[0]!=Argument)return false;
-            int parent=0;
             Environment.ExitCode=2;
-            if(LoginStartup.IsAdministrator || (args.Length!=1 && (args.Length!=4 || !UpdatePackage.ValidId(args[1]) ||
-                args[2]!=LoginStartup.CurrentSid() || !int.TryParse(args[3],out parent) || parent<=0)))return true;
+            if(LoginStartup.IsAdministrator || args.Length!=1) return true;
             try
             {
                 using(var self=Process.GetCurrentProcess())
                 using(var job=PreviewJob.Attach(self,512,false))
                 using(var deadline=new Timer(delegate { Process.GetCurrentProcess().Kill(); },null,TimeoutMs+500,Timeout.Infinite))
                 {
-                    if (args.Length==1) RenderRequest(Console.OpenStandardInput(),Console.OpenStandardOutput());
-                    else using (var pipe=ElevatedPipe.CreateServer(Name(args[1])))
-                    {
-                        uint actual;
-                        if (!ElevatedPipe.WaitForConnection(pipe).Wait(TimeoutMs) ||
-                            !GetNamedPipeClientProcessId(pipe.SafePipeHandle,out actual) || actual!=parent)return true;
-                        RenderRequest(pipe,pipe);
-                    }
+                    RenderRequest(Console.OpenStandardInput(),Console.OpenStandardOutput());
                 }
             }
             catch(Exception ex) { Environment.ExitCode=ex.HResult; Debug.WriteLine(ex); }
@@ -177,6 +130,13 @@ namespace TrackpadForceClick
             var clock=Stopwatch.StartNew();
             var header=new byte[12];
             if(!Read(input,header,clock))return;
+            if (header[0]==0xef && header[1]==0xbb && header[2]==0xbf)
+            {
+                Buffer.BlockCopy(header,3,header,0,9);
+                var rest=new byte[3];
+                if (!Read(input,rest,clock)) return;
+                Buffer.BlockCopy(rest,0,header,9,3);
+            }
             int width=BitConverter.ToInt32(header,0),height=BitConverter.ToInt32(header,4);
             int length=BitConverter.ToInt32(header,8);
             if(width<=0 || height<=0 || width>MaxSide || height>MaxSide ||

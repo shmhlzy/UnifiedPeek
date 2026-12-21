@@ -84,13 +84,6 @@ namespace TrackpadForceClick
             {
                 var page = PreviewSta.Draw(token, ct => ReadCore(path, ct, limit, firstPage, family,
                     text => Interlocked.Exchange(ref fallback, text)), family == OfficeFormat.Word ? PreviewNetwork.ReadIdleMs : PreviewNetwork.TotalReadMs);
-                if (page.NeedsDesktopFont && LoginStartup.IsAdministrator)
-                {
-                    // The in-process result already has usable text and a page in local fonts.
-                    // Only replace the page after the entire ordinary response has been verified.
-                    if (page.PageImage != null && firstPage != null) firstPage(page);
-                    return DesktopPage(path, limit ?? new System.Drawing.Size(1600,1200), page, token);
-                }
                 return page;
             }
             catch (TimeoutException)
@@ -100,62 +93,6 @@ namespace TrackpadForceClick
                 if (saved == null) throw;
                 return saved;
             }
-        }
-
-        private const int DesktopSide = 4096;
-
-        internal static LocalPreviewContent DesktopPage(string path, System.Drawing.Size size,
-            LocalPreviewContent original, CancellationToken token)
-        {
-            try
-            {
-                return DesktopPreviewWorker.Read(DesktopRead.OfficePage, path, PreviewNetwork.IsReading ? 15000 : 6000, token, reader => {
-                    WordPreviewState word = (WordPreviewState)reader.ReadByte();
-                    PowerPointPreviewState slide = (PowerPointPreviewState)reader.ReadByte();
-                    if (IsPowerPoint(Path.GetExtension(path)) ?
-                        (word != WordPreviewState.None || (slide != PowerPointPreviewState.Rendered && slide != PowerPointPreviewState.Partial)) :
-                        (slide != PowerPointPreviewState.None || (word != WordPreviewState.Paginated && word != WordPreviewState.Partial)))
-                        throw new InvalidDataException();
-                    string summary = DesktopPreviewWorker.ReadText(reader, 4096);
-                    int w = reader.ReadInt32(), h = reader.ReadInt32();
-                    if (w < 1 || w > DesktopSide || h < 1 || h > DesktopSide ||
-                        reader.BaseStream.Length - reader.BaseStream.Position != w * h * 4) throw new InvalidDataException();
-                    var bitmap = BitmapSource.Create(w,h,96,96,System.Windows.Media.PixelFormats.Bgra32,
-                        null,reader.ReadBytes(w*h*4),w*4);
-                    bitmap.Freeze();
-                    return new LocalPreviewContent { Kind = LocalPreviewKind.Office, Title = original.Title,
-                        Text = original.Text, SpeakerNotes = original.SpeakerNotes, Word = word, PowerPoint = slide,
-                        Summary = string.IsNullOrEmpty(summary) ? null : summary, PageImage = bitmap };
-                }, Math.Max(1, Math.Min(DesktopSide, size.Width)), Math.Max(1, Math.Min(DesktopSide, size.Height)));
-            }
-            catch (OperationCanceledException) { throw; }
-            catch (Exception ex)
-            {
-                token.ThrowIfCancellationRequested();
-                Debug.WriteLine(ex);
-                return original;
-            }
-        }
-
-        internal static void WriteDesktopPage(string path, int width, int height, BinaryWriter writer)
-        {
-            var family = OfficeType(Path.GetExtension(path));
-            if ((family != OfficeFormat.Word && family != OfficeFormat.PowerPoint) ||
-                width < 1 || width > DesktopSide || height < 1 || height > DesktopSide) throw new InvalidDataException();
-            var page = Read(path, CancellationToken.None, new System.Drawing.Size(width,height));
-            BitmapSource image = page.PageImage;
-            if (image == null || image.PixelWidth > DesktopSide || image.PixelHeight > DesktopSide)
-                throw new InvalidDataException();
-            if (image.Format != System.Windows.Media.PixelFormats.Bgra32)
-                image = new FormatConvertedBitmap(image,System.Windows.Media.PixelFormats.Bgra32,null,0);
-            writer.Write((byte)page.Word);
-            writer.Write((byte)page.PowerPoint);
-            DesktopPreviewWorker.WriteText(writer, page.Summary);
-            writer.Write(image.PixelWidth);
-            writer.Write(image.PixelHeight);
-            var pixels = new byte[image.PixelWidth * image.PixelHeight * 4];
-            image.CopyPixels(pixels,image.PixelWidth * 4,0);
-            writer.Write(pixels);
         }
 
         private static LocalPreviewContent ReadCore(string path, CancellationToken token, System.Drawing.Size? limit,
@@ -701,23 +638,8 @@ namespace TrackpadForceClick
                     }
                     if (bytes.Length > ThumbnailLimit) return null;
                     bytes.Position = 0;
-                    if (!PreviewRaster.Embedded(bytes)) return null;
-                    var decoder = BitmapDecoder.Create(bytes, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-                    if (decoder.Frames.Count == 0) return null;
-                    BitmapFrame frame = decoder.Frames[0];
-                    int width = frame.PixelWidth, height = frame.PixelHeight;
-                    if (width <= 0 || height <= 0 || (long)width * height > 16000000) return null;
-                    double scale = Math.Min(1, Math.Min(480.0 / width, 480.0 / height));
-                    bytes.Position = 0;
-                    var bitmap = new BitmapImage();
-                    bitmap.BeginInit();
-                    bitmap.StreamSource = bytes;
-                    bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                    bitmap.DecodePixelWidth = Math.Max(1, (int)Math.Round(width * scale));
-                    bitmap.DecodePixelHeight = Math.Max(1, (int)Math.Round(height * scale));
-                    bitmap.EndInit();
-                    bitmap.Freeze();
-                    return bitmap;
+                    long budget=4L*1024*1024;
+                    return PreviewRaster.Decode(bytes,480,16000000,ref budget);
                 }
             }
             catch (IOException) { return null; }
@@ -725,6 +647,7 @@ namespace TrackpadForceClick
             catch (NotSupportedException) { return null; }
             catch (ArgumentException) { return null; }
             catch (COMException) { return null; }
+            catch (InvalidOperationException) { return null; }
         }
     }
 }

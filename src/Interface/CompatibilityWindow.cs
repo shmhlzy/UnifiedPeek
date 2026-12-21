@@ -36,7 +36,7 @@ namespace TrackpadForceClick
         private readonly ResultRow seven = new ResultRow("SevenZip","7-Zip");
         private readonly ResultRow peek = new ResultRow("Peek","PowerToys Peek");
         private readonly ResultRow[] rows;
-        private readonly Label peekNote = SettingsTheme.Note("三种输入都可从资源管理器或桌面的保留预览切换到 Peek。管理员模式通过普通权限助手打开，文件受限或读取出错时不提供入口。");
+        private readonly Label peekNote = SettingsTheme.Note("三种输入都可从资源管理器或桌面的保留预览切换到 Peek。文件受限或读取出错时不提供入口。");
         private int dpi;
         private Font body;
         [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
@@ -149,15 +149,18 @@ namespace TrackpadForceClick
         }
 
         internal void UpdateTrackpad(bool enabled, bool missing, bool readError, bool listening,
-            int attached, bool received, bool bluetooth, bool ownsInput)
+            int attached, bool received, bool bluetooth, bool ownsInput, bool connecting=false,
+            bool elevated=false, bool failed=false)
         {
+            string mode=elevated ? "已连接管理员助手 · " : failed ? "助手不可用，普通权限监听 · " : "普通权限监听 · ";
             if(missing)pad.Set("未检测到驱动","请在「妙控板驱动设置」中查看安装说明。",SettingsTheme.Warning);
             else if(readError)pad.Set("读取受限","无法读取驱动配置，请检查权限。",SettingsTheme.Warning);
             else if(!enabled)pad.Set("已关闭","",SettingsTheme.Muted);
+            else if(connecting)pad.Set("连接中","正在等待妙控板助手，文件预览仍为普通权限。",SettingsTheme.Muted);
             else if(!listening)pad.Set("未启动",ownsInput?"未能启动压力监听。":"正在等待独立版退出。",SettingsTheme.Warning);
-            else if(received)pad.Set("已收到压力数据",bluetooth?"蓝牙连接":"USB 连接",SettingsTheme.Good);
-            else if(attached>0)pad.Set("等待压力输入","已识别设备，请在妙控板上移动手指。",SettingsTheme.Accent);
-            else pad.Set(attached==0?"等待连接":"等待设备","驱动已安装，请连接妙控板。",SettingsTheme.Muted);
+            else if(received)pad.Set("已收到压力数据",mode+(bluetooth?"蓝牙连接":"USB 连接"),failed?SettingsTheme.Warning:SettingsTheme.Good);
+            else if(attached>0)pad.Set("等待压力输入",mode+"请在妙控板上移动手指。",failed?SettingsTheme.Warning:SettingsTheme.Accent);
+            else pad.Set(attached==0?"等待连接":"等待设备",mode+"请连接妙控板。",failed?SettingsTheme.Warning:SettingsTheme.Muted);
         }
 
         internal void UpdatePen(PenInput input, bool enabled, string summary, bool rescan)
@@ -255,7 +258,7 @@ namespace TrackpadForceClick
                     text=row==pdf?"系统接口可用":row==dwg?"组件文件齐全":"已找到";
                     tone=SettingsTheme.Good;
                     break;
-                case ComponentState.Restricted: text="管理员模式下停用";break;
+                case ComponentState.Restricted: text="当前权限不支持";break;
                 case ComponentState.Failed: text="检查失败";detail=component.Detail;tone=SettingsTheme.Warning; break;
                 default:
                     text=row==peek?"未找到（可选）":"未找到";detail=component.Detail;

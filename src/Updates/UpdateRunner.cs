@@ -11,7 +11,7 @@ namespace TrackpadForceClick
 {
     internal static class UpdateRunner
     {
-        private const string ApplyArg="--apply-update", RenewArg="--renew-update";
+        internal const string ApplyArg="--apply-update", RenewArg="--renew-update";
         internal const string WindowArg="--check-update", FinishArg="--updated";
         internal static string Signal(string id) { return @"Local\UnifiedPeek.Update."+id; }
         internal static string WindowSignal(string id) { return Signal(id)+".Window"; }
@@ -70,18 +70,6 @@ namespace TrackpadForceClick
                 {
                     if(!StandardUpdateLauncher.ReadArguments(args,LoginStartup.CurrentSid(),out parent)) return true;
                     session=args[1];
-                }
-                if(LoginStartup.IsAdministrator)
-                {
-                    // One attempt for a direct command. Never recursively relaunch a delegated child.
-                    if(args.Length==1)
-                    {
-                        try { StandardUpdateLauncher.Open(session,true);return true; }
-                        catch(Exception ex){ Debug.WriteLine(ex); }
-                    }
-                    MessageBox.Show("更新窗口仍以管理员权限运行，已停止自动安装。请检查程序属性中的兼容性选项，或从 GitHub 最新发行页手动更新。",
-                        Program.ProductName,MessageBoxButtons.OK,MessageBoxIcon.Warning);
-                    return true;
                 }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);

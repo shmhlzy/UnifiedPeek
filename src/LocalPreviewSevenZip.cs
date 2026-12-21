@@ -48,21 +48,47 @@ namespace TrackpadForceClick
             return File.Exists(path) ? path : null;
         }
 
-        internal static string BundledSevenZipPath()
-        {
-            string application = Path.GetDirectoryName(typeof(LocalPreviewSevenZip).Assembly.Location);
-            if (string.IsNullOrEmpty(application)) return null;
-            string directory = Path.Combine(application, "tools", "7-Zip");
-            string executable = Path.Combine(directory, "7z.exe");
-            return File.Exists(executable) && File.Exists(Path.Combine(directory, "7z.dll")) ? executable : null;
-        }
+        internal const string Repair="随包 7-Zip 校验失败，请重新解压完整便携包";
 
         internal static string SevenZipPath()
         {
+            bool rejected;
+            return LocateSevenZip(Path.GetDirectoryName(typeof(LocalPreviewSevenZip).Assembly.Location),out rejected);
+        }
+
+        internal static string LocateSevenZip(string application,out bool rejected)
+        {
+            rejected=false;
             if (!SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty) return null;
-            string executable = BundledSevenZipPath();
-            if (executable != null && SurfacePenPeek.PreviewToolPolicy.VerifyBundledSevenZip(Path.GetDirectoryName(executable)))
-                return executable;
+            string bundle=Path.Combine(application,"tools","7-Zip");
+            try
+            {
+                bool present=true;
+                try { File.GetAttributes(bundle); }
+                catch (FileNotFoundException) { present=false; }
+                catch (DirectoryNotFoundException) { present=false; }
+                if (present)
+                {
+                    SurfacePenPeek.SettingsFile.VerifyPath(bundle,true);
+                    foreach (string file in Directory.EnumerateFileSystemEntries(bundle))
+                    {
+                        var attrs=File.GetAttributes(file);
+                        if ((attrs & (FileAttributes.Directory|FileAttributes.ReparsePoint))!=0)
+                            throw new IOException(Repair);
+                        string name=Path.GetFileName(file);
+                        if (!name.Equals("7z.exe",StringComparison.OrdinalIgnoreCase) &&
+                            !name.Equals("7z.dll",StringComparison.OrdinalIgnoreCase) &&
+                            !name.EndsWith(".txt",StringComparison.OrdinalIgnoreCase) &&
+                            !name.EndsWith(".7z",StringComparison.OrdinalIgnoreCase))
+                            throw new IOException(Repair);
+                    }
+                    if (!SurfacePenPeek.PreviewToolPolicy.VerifyBundledSevenZip(bundle)) throw new IOException(Repair);
+                    return Path.Combine(bundle,"7z.exe");
+                }
+            }
+            catch (IOException) { rejected=true; return null; }
+            catch (UnauthorizedAccessException) { rejected=true; return null; }
+            catch (System.Security.SecurityException) { rejected=true; return null; }
             foreach (var location in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
             {
                 string directory = Environment.GetFolderPath(location);
@@ -75,7 +101,7 @@ namespace TrackpadForceClick
         }
 
         // Returns false if the listing reached its display limit.
-        internal static bool Read(string path, CancellationToken token, Action<string, bool, long> addEntry)
+        internal static bool Read(string path, CancellationToken token, Action<string, bool, long> addEntry,out bool rejected)
         {
             token.ThrowIfCancellationRequested();
             path = Path.GetFullPath(path);
@@ -89,10 +115,9 @@ namespace TrackpadForceClick
             bool prefersSevenZip = extension.Equals(".7z", StringComparison.OrdinalIgnoreCase) ||
                 extension.Equals(".rar", StringComparison.OrdinalIgnoreCase);
             string tar = SystemTarPath();
-            string sevenZip = prefersSevenZip || tar == null ? SevenZipPath() : null;
-            bool desktop = LoginStartup.IsAdministrator;
-            Func<bool> viaSevenZip = () => desktop ? ReadDesktopListing(path, entries, token) :
-                ReadWithSevenZip(path, entries, token, sevenZip);
+            string sevenZip=LocateSevenZip(Path.GetDirectoryName(typeof(LocalPreviewSevenZip).Assembly.Location),out rejected);
+            if (rejected && tar==null) throw new LocalPreviewReadException(LocalPreviewIssue.ArchiveToolInvalid,Repair);
+            Func<bool> viaSevenZip = () => ReadWithSevenZip(path, entries, token, sevenZip);
             if (tar == null) complete = viaSevenZip();
             else
             {
@@ -101,14 +126,11 @@ namespace TrackpadForceClick
                     return RunListing(tar, "-tvf " + Preview.QuoteItemPath(path) + " --numeric-owner",
                         Encoding.GetEncoding((int)GetACP()), path, false, token, line => AddTarEntry(line, entries));
                 };
-                if (sevenZip != null || (desktop && prefersSevenZip))
+                if (prefersSevenZip && sevenZip != null)
                     complete = ReadWithFallback(viaSevenZip, () => viaTar());
-                else if (prefersSevenZip) complete = viaTar();
-                else complete = ReadWithFallback(viaTar, delegate {
-                    if (desktop) return ReadDesktopListing(path, entries, token);
-                    var fallback = SevenZipPath();
-                    return fallback == null ? (bool?)null : ReadWithSevenZip(path, entries, token, fallback);
-                });
+                else if (rejected) complete=ReadWithRejectedBundle(viaTar,token);
+                else if (prefersSevenZip || sevenZip==null) complete=viaTar();
+                else complete=ReadWithFallback(viaTar,()=>viaSevenZip());
             }
 
             foreach (Entry entry in entries)
@@ -121,44 +143,18 @@ namespace TrackpadForceClick
             return complete;
         }
 
-        internal static bool ReadDesktopListing(string path, List<Entry> entries, CancellationToken token)
+        internal static bool ReadWithRejectedBundle(Func<bool> viaTar,CancellationToken token)
         {
-            entries.Clear();
-            try
+            try { return viaTar(); }
+            catch (LocalPreviewReadException) { throw; }
+            catch (Exception ex)
             {
-                return DesktopPreviewWorker.Read(DesktopRead.SevenZip, path, TimeoutMs + 4000, token, reader => {
-                    bool complete = reader.ReadBoolean();
-                    int count = reader.ReadInt32();
-                    if (count < 0 || count > EntryLimit) throw new InvalidDataException();
-                    for (int i = 0; i < count; i++)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        string name = DesktopPreviewWorker.ReadText(reader, LineLimit * 4);
-                        bool folder = reader.ReadBoolean();
-                        long size = reader.ReadInt64();
-                        if (name.Length == 0 || name.Length > LineLimit || (!folder && size < 0))
-                            throw new InvalidDataException();
-                        entries.Add(new Entry { Path = name, Directory = folder, Size = size });
-                    }
-                    return complete;
-                });
-            }
-            catch (UnauthorizedAccessException ex) { throw new IOException("普通权限无法读取压缩包。", ex); }
-            catch (TimeoutException ex) { throw new IOException("普通权限读取压缩包超时。", ex); }
-        }
-
-        internal static void WriteDesktopListing(string path, BinaryWriter writer, CancellationToken token)
-        {
-            if (!Supports(Path.GetExtension(path))) throw new InvalidDataException();
-            var entries = new List<Entry>();
-            bool complete = ReadWithSevenZip(path, entries, token, SevenZipPath());
-            writer.Write(complete);
-            writer.Write(entries.Count);
-            foreach (var entry in entries)
-            {
-                DesktopPreviewWorker.WriteText(writer, entry.Path);
-                writer.Write(entry.Directory);
-                writer.Write(entry.Size);
+                token.ThrowIfCancellationRequested();
+                // A second, independent network failure needs its own diagnosis.
+                if (PreviewNetwork.IsReading && (ex is IOException || ex is TimeoutException)) throw;
+                if (!(ex is InvalidDataException || ex is IOException || ex is Win32Exception ||
+                    ex is TimeoutException || ex is DecoderFallbackException)) throw;
+                throw new LocalPreviewReadException(LocalPreviewIssue.ArchiveToolInvalid,Repair);
             }
         }
 
@@ -336,7 +332,7 @@ namespace TrackpadForceClick
                 RedirectStandardError = true,
                 StandardOutputEncoding = encoding
             };
-            startup.WorkingDirectory = Path.GetDirectoryName(executable);
+            startup.WorkingDirectory = Environment.SystemDirectory;
             startup.EnvironmentVariables.Remove("TAR_READER_OPTIONS");
             using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
             using (var process = Process.Start(startup))

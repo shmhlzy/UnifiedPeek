@@ -50,12 +50,14 @@ namespace TrackpadForceClick
             return null;
         }
 
+#if !TRACKPAD_HELPER
         internal static ClickProfile Fallback(Preferences settings)
         {
             return new ClickProfile(-1, "保留的深按校准", false, settings.Threshold, settings.Rise, byte.MaxValue,
                 0, 0, Haptics.EncodeStrength(settings.Strength), Haptics.EncodeReleaseStrength(settings.ReleaseStrength));
         }
 
+#endif
         internal static ClickProfile Custom(CustomClickSettings settings)
         {
             var bounded = settings.Sanitize();

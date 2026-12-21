@@ -646,6 +646,13 @@ namespace TrackpadForceClick
             finally { LocalFree(argv); }
         }
 
+        internal static bool DesktopIntegrity()
+        {
+            int level;
+            using (var self = new SafeWaitHandle(GetCurrentProcess(),false))
+                return TryIntegrityLevel(self,out level) && level>=0 && level<=0x2000;
+        }
+
         private static bool TryIntegrityLevel(SafeWaitHandle process, out int level)
         {
             level = 0;

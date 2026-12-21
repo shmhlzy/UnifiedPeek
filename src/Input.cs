@@ -100,6 +100,11 @@ namespace TrackpadForceClick
             } }; // RIDEV_INPUTSINK + RIDEV_DEVNOTIFY; ordinary pointer input stays enabled.
             if (!RegisterRawInputDevices(devices, 1, (uint)Marshal.SizeOf(typeof(Registration))))
                 throw new Win32Exception(Marshal.GetLastWin32Error());
+            ForgetAll();
+        }
+
+        internal static void ForgetAll()
+        {
             lock (identities) { identities.Clear(); anonymousCached = false; }
         }
 

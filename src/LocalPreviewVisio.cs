@@ -145,7 +145,7 @@ namespace TrackpadForceClick
             private readonly Dictionary<string, BitmapSource> pictures = new Dictionary<string, BitmapSource>(StringComparer.Ordinal);
             private readonly PreviewXmlBudget xmlBudget = new PreviewXmlBudget(24 * 1024 * 1024);
             private readonly PreviewPartBudget imageParts = new PreviewPartBudget(32 * 1024 * 1024);
-            private int pictureBudget = 12 * 1024 * 1024;
+            private long pictureBudget = 12 * 1024 * 1024;
 
             internal DrawingPackage(ZipArchive archive, CancellationToken token)
             {
@@ -386,28 +386,7 @@ namespace TrackpadForceClick
                 {
                     using (var bytes = imageParts.ReadBytes(entry, ImageLimit, token))
                     {
-                        if (!PreviewRaster.Embedded(bytes)) return null;
-                        var decoder = BitmapDecoder.Create(bytes, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
-                        if (decoder.Frames.Count == 0) return null;
-                        BitmapFrame frame = decoder.Frames[0];
-                        int width = frame.PixelWidth, height = frame.PixelHeight;
-                        if (width <= 0 || height <= 0 || (long)width * height > 24000000) return null;
-                        double scale = Math.Min(1, 1280.0 / Math.Max(width, height));
-                        int previewWidth = Math.Max(1, (int)Math.Round(width * scale));
-                        int previewHeight = Math.Max(1, (int)Math.Round(height * scale));
-                        if (previewWidth * previewHeight * 4 > pictureBudget) return null;
-
-                        bytes.Position = 0;
-                        var bitmap = new BitmapImage();
-                        bitmap.BeginInit();
-                        bitmap.StreamSource = bytes;
-                        bitmap.CacheOption = BitmapCacheOption.OnLoad;
-                        bitmap.DecodePixelWidth = previewWidth;
-                        bitmap.DecodePixelHeight = previewHeight;
-                        bitmap.EndInit();
-                        bitmap.Freeze();
-                        pictureBudget -= previewWidth * previewHeight * 4;
-                        result = bitmap;
+                        result=PreviewRaster.Decode(bytes,1280,24000000,ref pictureBudget);
                     }
                 }
                 catch (IOException) { }
@@ -416,6 +395,7 @@ namespace TrackpadForceClick
                 catch (NotSupportedException) { }
                 catch (ArgumentException) { }
                 catch (COMException) { }
+                catch (InvalidOperationException) { }
                 pictures.Add(part, result);
                 return result;
             }

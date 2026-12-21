@@ -2,7 +2,7 @@ param([switch]$CompileChecks, [switch]$Tests, [string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 $framework = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
 $compiler = Join-Path $framework 'csc.exe'
-$outDir = if ($OutputDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory) } else { Join-Path $PSScriptRoot 'release\0.5.5' }
+$outDir = if ($OutputDirectory) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory) } else { Join-Path $PSScriptRoot 'release\0.6.0' }
 $objDir = Join-Path $PSScriptRoot 'obj'
 
 $null = New-Item -ItemType Directory -Force -Path $outDir,$objDir
@@ -11,7 +11,7 @@ $iconFile = Join-Path $objDir 'UnifiedPeek.ico'
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.cs' -File -Recurse)
 $transitionSources = @('PeekBackdrop.cs','PeekWindowMask.cs','PeekWindowMirror.cs','PeekWindowTransition.cs','PeekWindowTransitionSurface.cs')
 # Keep the old external-transition sources available to their regression harness.
-$appSources = @($sources | Where-Object { $_.Name -notin $transitionSources } | ForEach-Object FullName)
+$appSources = @($sources | Where-Object { $_.Name -notin $transitionSources -and $_.Name -notin @('PadAgent.cs','PadEngine.cs') } | ForEach-Object FullName)
 $argsBase = @('/nologo','/codepage:65001','/platform:x64','/optimize+','/warn:4','/warnaserror+',('/resource:' + $iconFile + ',SurfacePenPeek.App.ico'),
     ('/resource:' + (Join-Path $PSScriptRoot 'assets\7zip-26.06.sha256') + ',SurfacePenPeek.7zip.sha256'),'/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:System.Core.dll','/r:System.Xml.dll','/r:Microsoft.CSharp.dll','/r:System.IO.Compression.dll','/r:System.Net.Http.dll','/r:System.Runtime.Serialization.dll')
 foreach ($lib in @('WindowsBase','PresentationCore','PresentationFramework','UIAutomationClient','UIAutomationTypes')) { $argsBase += ('/r:' + (Join-Path $framework "WPF\$lib.dll")) }
@@ -33,6 +33,14 @@ $argsBase += @('/r:System.Xaml.dll','/r:System.Runtime.dll','/r:System.Runtime.W
     ('/r:' + $windowsMetadata), ('/resource:' + (Join-Path $PSScriptRoot 'THIRD-PARTY-NOTICES.txt') + ',PowerToys.LICENSE.txt'))
 $cadRuntime = @(& (Join-Path $PSScriptRoot 'restore-cad-runtime.ps1') -ObjectDirectory $objDir)
 $argsBase += @($cadRuntime | ForEach-Object { '/r:' + $_ })
+# Build from an explicit allowlist. The protected helper cannot dispatch preview,
+# update, settings or general-purpose commands. Only the desktop app embeds it.
+$padExe = Join-Path $objDir 'UnifiedPeek.Trackpad.exe'
+$padSources = @('Input.cs','Haptics.cs','ClickProfile.cs','CustomClickSettings.cs','PadWire.cs','PadEngine.cs','PadAgent.cs') |
+    ForEach-Object { Join-Path $PSScriptRoot "src\$_" }
+& $compiler '/nologo' '/codepage:65001' '/platform:x64' '/optimize+' '/warn:4' '/warnaserror+' '/target:winexe' '/define:TRACKPAD_HELPER' '/r:System.Windows.Forms.dll' '/r:System.Drawing.dll' '/r:System.Core.dll' ('/win32manifest:' + (Join-Path $PSScriptRoot 'src\app.manifest')) "/out:$padExe" @padSources
+if ($LASTEXITCODE -ne 0) { throw 'Trackpad helper build failed.' }
+$argsBase += ('/resource:' + $padExe + ',UnifiedPeek.Trackpad.exe')
 $exe = Join-Path $outDir 'UnifiedPeek.exe'
 & $compiler @argsBase '/target:winexe' "/win32icon:$iconFile" ('/win32manifest:' + (Join-Path $PSScriptRoot 'src\app.manifest')) "/out:$exe" @appSources
 if ($LASTEXITCODE -ne 0) { throw 'Application build failed.' }
@@ -44,7 +52,7 @@ if ($Tests -or $CompileChecks) {
     $checksExe = Join-Path $objDir 'UnifiedPeek.Checks.exe'
     $checkSources = @((Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'tests') -Filter '*.cs').FullName)
     $allSources = @($sources.FullName)
-    & $compiler @argsBase '/debug:pdbonly' '/target:exe' '/main:TrackpadForceClick.Checks' ('/win32manifest:' + (Join-Path $PSScriptRoot 'src\app.manifest')) "/out:$checksExe" @allSources @checkSources
+    & $compiler @argsBase '/debug:pdbonly' '/define:CHECKS' '/target:exe' '/main:TrackpadForceClick.Checks' ('/win32manifest:' + (Join-Path $PSScriptRoot 'src\app.manifest')) "/out:$checksExe" @allSources @checkSources
     if ($LASTEXITCODE -ne 0) { throw 'Checks build failed.' }
     Copy-Item -LiteralPath $cadRuntime -Destination $objDir -Force
     if (!$Tests) { Write-Output $exe; return }

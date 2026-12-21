@@ -186,11 +186,12 @@ namespace KeyboardPeek
             object pattern;
             if (root.TryGetCurrentPattern(SelectionPattern.Pattern, out pattern))
                 return Single(((SelectionPattern)pattern).Current.GetSelection(), out issue);
-            var provider = root.FindFirst(TreeScope.Descendants, SelectionContainer);
+            var provider = BoundedAutomation.First(root, SelectionContainer);
             if (provider != null && provider.TryGetCurrentPattern(SelectionPattern.Pattern, out pattern))
                 return Single(((SelectionPattern)pattern).Current.GetSelection(), out issue);
 
-            var rows = root.FindAll(TreeScope.Descendants, SelectedRows);
+            var rows = BoundedAutomation.Matches(root,SelectedRows,new CacheRequest(),2,stopAtSecond:true);
+            if (rows==null) return null;
             issue = SelectionProblem(rows.Count);
             return rows.Count == 1 ? rows[0] : null;
         }

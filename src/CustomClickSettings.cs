@@ -31,12 +31,14 @@ namespace TrackpadForceClick
         internal uint NativeRelease { get { return Haptics.EncodeReleaseStrength(FirstStrength); } }
         internal int DeepReleaseStrength { get { return Math.Max(1, SecondStrength / 2); } }
 
+#if !TRACKPAD_HELPER
         internal bool Matches(DriverSettings saved)
         {
             return saved != null && unchecked((uint)saved.Get(DriverSetting.FeedbackClick)) == NativePress &&
                 unchecked((uint)saved.Get(DriverSetting.FeedbackRelease)) == NativeRelease;
         }
 
+#endif
         internal static bool IsNativePair(uint down, uint up)
         {
             for (int strength = 1; strength <= MaxStrength; strength++)

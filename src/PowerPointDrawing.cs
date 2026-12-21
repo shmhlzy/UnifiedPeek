@@ -121,11 +121,11 @@ namespace TrackpadForceClick
                 if (Enabled(Xml.Descendant(NonVisual(item), "cNvPr"), "hidden")) continue;
                 XmlElement placeholder = Placeholder(item);
                 if (!inherit && placeholder != null) continue;
-                DrawShape(draw, item, part, placeholder, depth);
+                DrawShape(draw, item, part, placeholder, inherit, depth);
             }
         }
 
-        private void DrawShape(DrawingContext draw, XmlElement shape, string part, XmlElement placeholder, int depth)
+        private void DrawShape(DrawingContext draw, XmlElement shape, string part, XmlElement placeholder, bool inherit, int depth)
         {
             bool group = shape.LocalName == "grpSp";
             bool connector = shape.LocalName == "cxnSp";
@@ -161,7 +161,7 @@ namespace TrackpadForceClick
                     double sy = height / Math.Max(0.01, Dips(childExtent, "cy", height));
                     draw.PushTransform(new MatrixTransform(sx, 0, 0, sy,
                         -Dips(childOffset, "x", 0) * sx, -Dips(childOffset, "y", 0) * sy));
-                    try { DrawTree(draw, shape, part, false, depth + 1); }
+                    try { DrawTree(draw, shape, part, inherit, depth + 1); }
                     finally { draw.Pop(); }
                     return;
                 }
@@ -180,7 +180,10 @@ namespace TrackpadForceClick
                 XmlElement geometry = First(effective, "prstGeom");
                 XmlElement custom = First(effective, "custGeom");
                 XmlElement style = Xml.Child(shape, "style") ?? Xml.Child(inheritedLayout, "style") ?? Xml.Child(inheritedMaster, "style");
-                bool pictureFill = DrawPicture(draw, First(effective, "blipFill"), part, bounds);
+                XmlElement picture=First(effective,"blipFill");
+                string owner=picture==null ? part : picture.ParentNode==layoutProperties ? layoutPart :
+                    picture.ParentNode==masterProperties ? masterPart : part;
+                bool pictureFill=DrawPicture(draw,picture,owner,bounds);
                 Brush fill = pictureFill || connector ? null : ShapeFill(effective, style);
                 XmlElement line;
                 Pen pen = ShapeLine(effective, style, connector, out line);
@@ -213,20 +216,29 @@ namespace TrackpadForceClick
 
         private static XmlElement Placeholder(XmlElement shape) { return Xml.Descendant(Xml.Child(NonVisual(shape), "nvPr"), "ph"); }
 
-        private static XmlElement FindPlaceholder(XmlElement page, XmlElement match, bool preferIndex)
+        private Dictionary<string,XmlElement> layoutPlaceholders, masterPlaceholders;
+
+        private XmlElement FindPlaceholder(XmlElement page,XmlElement match,bool preferIndex)
         {
-            if (match == null) return null;
-            string type = PlaceholderType(match), index = match.GetAttribute("idx");
-            XmlElement fallback = null;
-            foreach (XmlElement shape in Xml.Children(Xml.ShapeTree(page), "sp"))
+            if (match==null || page==null) return null;
+            var map=preferIndex ? layoutPlaceholders : masterPlaceholders;
+            if (map==null)
             {
-                XmlElement candidate = Placeholder(shape);
-                if (candidate == null) continue;
-                string candidateType = PlaceholderType(candidate);
-                if (preferIndex && index.Length != 0 && candidate.GetAttribute("idx") == index) return shape;
-                if (candidateType == type) fallback = shape;
+                map=new Dictionary<string,XmlElement>(StringComparer.Ordinal);
+                foreach (XmlElement shape in Xml.Children(Xml.ShapeTree(page),"sp"))
+                {
+                    package.Token.ThrowIfCancellationRequested();
+                    XmlElement candidate=Placeholder(shape);
+                    if (candidate==null) continue;
+                    string key=candidate.GetAttribute("idx");
+                    if (preferIndex && key.Length!=0 && !map.ContainsKey("#"+key)) map.Add("#"+key,shape);
+                    map["@"+PlaceholderType(candidate)]=shape;
+                }
+                if (preferIndex) layoutPlaceholders=map; else masterPlaceholders=map;
             }
-            return fallback;
+            XmlElement result;
+            if (preferIndex && map.TryGetValue("#"+match.GetAttribute("idx"),out result)) return result;
+            return map.TryGetValue("@"+PlaceholderType(match),out result) ? result : null;
         }
 
         private static string PlaceholderType(XmlElement placeholder)

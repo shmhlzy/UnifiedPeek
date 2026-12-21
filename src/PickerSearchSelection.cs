@@ -280,6 +280,7 @@ namespace TrackpadForceClick
                 foreach (string component in display.Substring(displayScope.TrimEnd('\\').Length + 1).Split('\\'))
                 {
                     SelectionIssue issue;
+                    PreviewNetwork.CheckSelectionCancellation();
                     var child = CommonPickerSelection.FindUniqueItem(parent, component, null, out issue, elapsed);
                     if (child == null || !child.Directory || !PreviewFileAvailability.CanEnumerateDirectory(PreviewFileAvailability.Read(child.FilePath)))
                         return null;
@@ -301,6 +302,7 @@ namespace TrackpadForceClick
             foreach (string segment in directory.Substring(current.Length).Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries))
             {
                 if (elapsed.ElapsedMilliseconds >= CommonPickerSelection.EnumerationBudgetMs) return null;
+                PreviewNetwork.CheckSelectionCancellation();
                 current = Path.Combine(current, segment);
                 string label = PickerShellLocation.DirectoryDisplayName(current);
                 if (String.IsNullOrEmpty(label) || label.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return null;
@@ -322,6 +324,7 @@ namespace TrackpadForceClick
                 .Select(group => group.OrderByDescending(scope => scope.Recursive).First()).ToArray();
             foreach (ScopeFolder root in roots)
             {
+                PreviewNetwork.CheckSelectionCancellation();
                 if (excluded.Any(scope => Within(root.Path, scope)) || roots.Any(parent => parent != root &&
                     parent.Recursive && Within(root.Path, parent))) continue;
                 var item = FindInScope(root.Path, root.Recursive, excluded, rowName, nameColumn, metadata, elapsed, ref remaining, out issue);
@@ -359,6 +362,7 @@ namespace TrackpadForceClick
             ShellPreviewItem result = null;
             while (pending.Count != 0)
             {
+                PreviewNetwork.CheckSelectionCancellation();
                 string directory = pending.Pop();
                 if (elapsed.ElapsedMilliseconds >= CommonPickerSelection.EnumerationBudgetMs)
                 {

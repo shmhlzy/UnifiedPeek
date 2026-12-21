@@ -144,12 +144,12 @@ namespace TrackpadForceClick
                 ApplyInputs(); QueueSave();
             };
             dismiss.Click += delegate { DismissAll(); };
-            var permissionNote = Note("普通权限下，妙控板深按预览和第二段振动反馈在以管理员身份运行的应用及部分其他应用中可能失效。修改权限后请退出并重新启动。");
+            var permissionNote = Note("开启后，助手可在管理员应用中识别深按并提供第二段振动反馈。预览始终使用普通权限，可能读不到管理员应用的文件选择器和搜索结果。");
             permissionNote.Name = "PermissionNotice";
-            permissionNote.ForeColor = LoginStartup.IsAdministrator ? SettingsTheme.Muted : SettingsTheme.Warning;
+            permissionNote.ForeColor = SettingsTheme.Muted;
             startup.IconKind=Symbol.Power;
             startAsAdministrator.IconKind=Symbol.Shield;
-            startAsAdministrator.Detail = LoginStartup.IsAdministrator ? "当前以管理员身份运行" : "当前以普通权限运行";
+            UpdatePadPermission();
             themeSelector=new ThemeSelector(prefs.Theme,ChangeTheme);
             overview.Section("外观");
             overview.Group(themeSelector);
@@ -159,14 +159,24 @@ namespace TrackpadForceClick
             overview.Group(penSwitch);
             overview.Plain(previewSummary);
             overview.Section("启动与权限");
-            var moving = Note("登录自启会登记启动项。管理员启动还会创建计划任务和 Program Files 下的受保护副本。删除前请先移除。换目录后可在新版迁移旧登记。");
+            var moving = Note("登录自启以普通权限运行。授权后，计划任务只启动 Program Files 下的妙控板助手。删除程序前请先移除登记，换目录可迁移旧登记。");
             moving.Name = "PortableStartupNotice";
             moving.ForeColor = SettingsTheme.Warning;
             cleanupStartup.Click += delegate {
-                if (layoutOnly) return;
-                using (var dialog = new StartupCleanupWindow(Font, Screen.FromControl(this).WorkingArea, LoginStartup.Inspect))
-                    dialog.ShowDialog(this);
-                if (!IsDisposed && !Disposing) { ReadStartup(); SettingsTheme.OnUi(DetectOldStartup); }
+                if (!BeginStartupChange()) return;
+                try
+                {
+                    using (var dialog = new StartupCleanupWindow(Font, Screen.FromControl(this).WorkingArea, LoginStartup.Inspect))
+                    {
+                        dialog.BeforeRemoval=async delegate {
+                            if (padSession!=null) { removingPad=true; RestartPad(); }
+                            if (lastPadStop!=null) await System.Threading.Tasks.Task.WhenAny(lastPadStop,System.Threading.Tasks.Task.Delay(2000));
+                        };
+                        dialog.ShowDialog(this);
+                    }
+                    if (!IsDisposed && !Disposing) ReadStartup();
+                }
+                finally { EndStartupChange(); }
             };
             priorStartup.Click+=delegate { SettingsTheme.OnUi(OpenOldStartup); };
             transferNotice.Visible=false;
@@ -231,7 +241,7 @@ namespace TrackpadForceClick
             if (refresh && ready && !layoutOnly) ProbePad();
             dialog.UpdateKeyboard(prefs.KeyboardEnabled, keyboard, refresh);
             dialog.UpdateTrackpad(prefs.Enabled, driverMissing, driverReadError, registered, lastAttached,
-                hasFrame, lastBluetooth, padLock.Acquired);
+                hasFrame, lastBluetooth, padLock.Acquired,padSession!=null && !PadElevated,PadElevated,padFailed);
             dialog.UpdatePen(pen.CurrentInput, prefs.PenEnabled, pen.Summary, refresh);
         }
 
@@ -305,6 +315,7 @@ namespace TrackpadForceClick
             keyboardSwitch.Detail = !prefs.KeyboardEnabled ? "已关闭" : !layoutOnly && !keyLock.Acquired ? busy : keyboard.Status + "   ·   预览选中项";
             padSwitch.Detail = !prefs.Enabled ? "已关闭" : driverReadError ? "驱动配置读取受限，请检查权限" : driverMissing ? "未检测到驱动，请查看「妙控板驱动设置」" :
                 !layoutOnly && !padLock.Acquired ? busy : !layoutOnly && !registered ? "压力监听未启动" :
+                padSession!=null && !PadElevated ? "正在连接妙控板助手…" :
                 !prefs.ReceivesDeepPresses ? "深按预览与振动均已关闭" : layoutOnly ? "已连接   ·   蓝牙" :
                 !hasFrame && lastAttached<=0 ? "驱动已安装，等待连接妙控板" :
                 (hasFrame ? (lastBluetooth ? "蓝牙" : "USB") : "已检测到设备") + (prefs.PreviewEnabled ? "   ·   深按预览" : "   ·   仅振动");
@@ -326,6 +337,17 @@ namespace TrackpadForceClick
         {
             if (!registered) return;
             registered = false;
+            haptics.EndSessionAccess();
+            if (padSession!=null)
+            {
+                var old=padSession;
+                padSession=null;
+                padDeep=padGap=false;
+                lastPadStop=old.Stopped;
+                old.Dispose();
+                UpdatePadPermission();
+                return;
+            }
             try { RawPadInput.Register(IntPtr.Zero); }
             catch (Win32Exception ex) { Report("未能注销妙控板监听。" + ex.Message); }
         }

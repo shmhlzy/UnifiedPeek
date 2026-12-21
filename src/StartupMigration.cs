@@ -25,11 +25,11 @@ namespace TrackpadForceClick
             bool preference = Preference == "01" || Preference == "11";
             if (Manual != null && Manual.IsCurrent)
             {
-                if (!Manual.Enabled) return "本包的手动管理员任务已禁用。可在「移除启动项与管理员授权」中清理。";
-                if (!preference) return "双击启动的管理员偏好已关闭，但本包仍有手动管理员授权。请点「移除启动项与管理员授权」核对并撤销。";
+                if (!Manual.Enabled) return "本包的妙控板助手任务已禁用。可在「移除启动项与管理员授权」中清理。";
+                if (!preference) return "妙控板提权已关闭，但本包仍有助手授权。请点「移除启动项与管理员授权」核对并撤销。";
             }
             else if (preference && Manual == null)
-                return "已设置管理员启动，但未找到手动授权。下次双击时 Windows 可能要求重新确认。";
+                return "未找到妙控板助手授权。当前使用普通权限，开启开关后可重新确认。";
             return "";
         }
 
@@ -67,7 +67,7 @@ namespace TrackpadForceClick
         {
             bool elevated=Active(Logon) && Logon.IsCurrent;
             return new StartupOptions((Command!=null && !OtherRun) || elevated,
-                elevated || (Active(Manual) && Manual.IsCurrent));
+                elevated || ((Preference=="01" || Preference=="11") && Active(Manual) && Manual.IsCurrent));
         }
 
         internal bool NeedsAdmin(StartupOptions desired)
@@ -108,7 +108,7 @@ namespace TrackpadForceClick
                         if(Older(prior))task(kind,prior,false,undo);
                         continue;
                     }
-                    bool enable=desired.Administrator && (manual || desired.Logon);
+                    bool enable=desired.Administrator && manual;
                     if(enable ? prior==null || !prior.IsCurrent || !prior.Enabled : prior!=null)
                         task(kind,prior,enable,undo);
                 }
@@ -180,7 +180,7 @@ namespace TrackpadForceClick
                         throw new IOException("登录启动登记已经变化。");
                     var after=selected ?? review.Remaining();
                     string command=selected==null ? (review.OtherRun ? null : review.Command) :
-                        after.Mode==LoginStartupMode.Ordinary ? OrdinaryCommand() : null;
+                        after.Logon ? OrdinaryCommand() : null;
                     if (command!=review.Command)
                     {
                         WriteValue(RunKey,StartupName,command==null ? new RegistryValue() :
@@ -208,6 +208,8 @@ namespace TrackpadForceClick
 
         internal static async Task TransferAsync(StartupMigration confirmed, StartupOptions desired)
         {
+            if (desired!=null && !desired.Logon && !desired.Administrator)
+                throw new ArgumentException("请选择登录自启或妙控板助手授权，或使用“只移除旧登记”。","desired");
             string digest=confirmed.Digest();
             if(!confirmed.Found || confirmed.Blocked!=null)throw new IOException("没有可接管的启动项。");
             if(!IsAdministrator && confirmed.NeedsAdmin(desired))

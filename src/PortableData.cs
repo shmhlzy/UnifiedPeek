@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Security.Principal;
 using SurfacePenPeek;
 
 namespace TrackpadForceClick
@@ -24,12 +23,6 @@ namespace TrackpadForceClick
         internal static void Initialize(string executable, string[] args)
         {
             package = Path.GetFullPath(executable);
-            if (!LoginStartup.IsAdministrator) return;
-            using (var identity = WindowsIdentity.GetCurrent())
-            {
-                var kind = args.Length == 1 && args[0] == "--tray" ? ElevatedTaskKind.Logon : ElevatedTaskKind.Manual;
-                package = ElevatedLoginTask.PackageForLaunch(identity.User.Value, package, kind);
-            }
         }
 
         internal static StartupOptions LoadStartup(string path)

@@ -205,6 +205,7 @@ namespace KeyboardPeek
                 tray.ShowBalloonTip(2500, "键盘快捷键", "搜索范围较大，本次预览未能核实选中项的路径。", ToolTipIcon.Info);
             else if (status == SelectionWakeRetry.Describe(SelectionIssue.SearchPathUnavailable) ||
                 status == SelectionWakeRetry.Describe(SelectionIssue.SearchAccessDenied) ||
+                status == SelectionWakeRetry.Describe(SelectionIssue.PickerAccessDenied) ||
                 status == SelectionWakeRetry.Describe(SelectionIssue.SearchRowChanged) ||
                 status == SelectionWakeRetry.Describe(SelectionIssue.PickerSearchUnresolved) ||
                 status == SelectionWakeRetry.Describe(SelectionIssue.AmbiguousPickerItem) ||

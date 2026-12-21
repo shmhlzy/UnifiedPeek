@@ -327,6 +327,11 @@ namespace TrackpadForceClick
                         if (expected.Length > 1)
                             Require(BoundedAutomation.Matches(shell, itemType, request, 1) == null,
                                 "A truncated picker query must not be accepted as a unique result.");
+                        if (expected.Length>1)
+                        {
+                            var firstTwo=BoundedAutomation.Matches(shell,itemType,request,2,stopAtSecond:true);
+                            Require(firstTwo!=null && firstTwo.Count==2,"Multiple-selection detection needs just two rows.");
+                        }
                         Console.WriteLine("{0} picker address, cached read and {1} item(s): {2} ms",
                             mode, expected.Length, clock.ElapsedMilliseconds);
                         CommonPickerSelection.ResetCache();

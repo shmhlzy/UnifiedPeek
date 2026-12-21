@@ -16,9 +16,9 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("UnifiedPeek")]
 [assembly: AssemblyProduct("UnifiedPeek")]
 [assembly: AssemblyDescription("键盘、妙控板与手写笔文件预览")]
-[assembly: AssemblyVersion("0.5.5.0")]
-[assembly: AssemblyFileVersion("0.5.5.0")]
-[assembly: AssemblyInformationalVersion("0.5.5")]
+[assembly: AssemblyVersion("0.6.0.0")]
+[assembly: AssemblyFileVersion("0.6.0.0")]
+[assembly: AssemblyInformationalVersion("0.6.0")]
 
 namespace TrackpadForceClick
 {
@@ -38,6 +38,19 @@ namespace TrackpadForceClick
         {
             ElevationGuard.RememberImage();
             if (!ElevationGuard.CheckLaunch(ref args)) { Environment.ExitCode = 3; return; }
+            // No elevated path may reach recovery, the tray, a preview worker or
+            // a file parser, including launches inherited from an elevated parent.
+            if (!AllowsPreview(LoginStartup.IsAdministrator,SurfacePenPeek.PreviewToolPolicy.CanLaunchThirdParty,WarmPeek.DesktopIntegrity()))
+            {
+                if (LoginStartup.IsAdministrator && DispatchMaintenance(args)) return;
+                if (args.Length==0)
+                    MessageBox.Show("文件预览只允许普通权限运行。请从普通资源管理器打开，并取消程序属性中的“以管理员身份运行”。妙控板可在设置里单独授权。",
+                        ProductName,MessageBoxButtons.OK,MessageBoxIcon.Information);
+                Environment.ExitCode=5;
+                return;
+            }
+            if (args.Length>0 && (args[0]=="--scheduled-manual" || args[0]=="--elevated-launch" ||
+                args[0]=="--preview-desktop" || args[0]==PadWire.Switch)) { Environment.ExitCode=5; return; }
             string recovery = null;
             if (args.Length == 0 || args[0] == "--tray" || args[0] == "--cleanup" ||
                 args[0] == UpdateRunner.FinishArg || args[0] == UpdateRunner.WindowArg)
@@ -53,7 +66,6 @@ namespace TrackpadForceClick
                 }
             }
             if (UpdateRunner.Handle(args)) return;
-            if (DesktopPreviewWorker.RunIfRequested(args)) return;
             if (MetafilePreviewWorker.RunIfRequested(args)) return;
             if (LocalPreviewPdf.RunWorkerIfRequested(args)) return;
             if (LocalPreviewDwg.RunWorkerIfRequested(args)) return;
@@ -87,17 +99,6 @@ namespace TrackpadForceClick
                 }
                 return;
             }
-            bool manuallyConfirmed = args.Length > 0 && args[0] == LoginStartup.ManualArgument;
-            if (manuallyConfirmed &&
-                (args.Length != 2 || !LoginStartup.MatchesElevatedAccount(args[1])))
-            {
-                MessageBox.Show("请用当前 Windows 登录账户确认管理员启动。若要以普通权限打开设置，请在授权窗口选择取消。",
-                    ProductName,
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            if (args.Length > 0 && args[0] == LoginStartup.ScheduledManualArgument &&
-                (args.Length != 1 || !LoginStartup.IsScheduledManualAllowed(executable))) return;
             bool trayOnly = Array.IndexOf(args, "--tray") >= 0;
             if (TrayAlreadyRunning())
             {
@@ -107,45 +108,20 @@ namespace TrackpadForceClick
                 else if (args.Length == 0 || args[0] != UpdateRunner.FinishArg) RevealRunningTray(trayOnly);
                 return;
             }
-            string startupStatus = recovery;
-            if (manuallyConfirmed)
-            {
-                try { startupStatus = LoginStartup.AuthorizeManualTask(executable); }
-                catch (Exception e)
-                {
-                    startupStatus = "本次已以管理员身份启动。未能保存双击授权：" + e.Message;
-                }
-            }
-            try
-            {
-                bool preferAdministrator = !trayOnly && !LoginStartup.IsAdministrator && LoginStartup.ReadManualElevation();
-                if (preferAdministrator)
-                {
-                    var old = LoginStartup.ReviewMigration();
-                    if(old.Found || old.Blocked!=null)
-                    {
-                        preferAdministrator=false;
-                        startupStatus=old.Blocked ?? "检测到旧版启动登记，请在「常规设置与权限」中选择迁移或移除。";
-                    }
-                }
-                if (LoginStartup.UseManualElevation(trayOnly, LoginStartup.IsAdministrator, preferAdministrator))
-                {
-                    LoginStartup.StartManual(executable);
-                    return;
-                }
-            }
-            catch (Win32Exception e)
-            {
-                startupStatus = e.NativeErrorCode == LoginStartup.CancelledByUser ?
-                    "已取消管理员授权，本次以普通权限启动。" : "管理员启动失败，本次以普通权限启动：" + e.Message;
-            }
-            catch (InvalidOperationException e)
-            {
-                startupStatus = "管理员启动失败，本次以普通权限启动：" + e.Message;
-            }
-            catch (IOException e) { startupStatus = "管理员启动失败，本次以普通权限启动：" + e.Message; }
-            catch (UnauthorizedAccessException e) { startupStatus = "管理员启动失败，本次以普通权限启动：" + e.Message; }
-            RunTray(trayOnly, startupStatus);
+            RunTray(trayOnly,recovery);
+        }
+
+        internal static bool AllowsPreview(bool administrator,bool normalToken,bool desktopIntegrity)
+        {
+            return !administrator && normalToken && desktopIntegrity;
+        }
+
+        internal static bool DispatchMaintenance(string[] args)
+        {
+            if (args.Length==0) return false;
+            if (args[0]==UpdateRunner.RenewArg) return UpdateRunner.Handle(args);
+            return Haptics.RunHelperIfRequested(args) || DriverSettingsApply.RunHelperIfRequested(args) ||
+                LoginStartup.HandleMigration(args) || LoginStartup.RunHelperIfRequested(args,Application.ExecutablePath);
         }
 
         private static bool TrayAlreadyRunning()
@@ -284,7 +260,6 @@ namespace TrackpadForceClick
     internal sealed partial class SettingsWindow : Form
     {
         [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
-        [DllImport("user32.dll")] private static extern bool ChangeWindowMessageFilterEx(IntPtr window, uint message, uint action, IntPtr details);
         private readonly Preferences prefs;
         private readonly ClickProfile fallbackProfile;
         private readonly ClickProfile[] driverProfiles = new ClickProfile[2];
@@ -301,7 +276,7 @@ namespace TrackpadForceClick
         private readonly CheckBox enabled = new PreferenceSwitch();
         private readonly PreferenceSwitch startup = new PreferenceSwitch { Name = "LoginAtStartup", Text = "登录 Windows 后在托盘启动", AutoSize = true };
         private readonly PreferenceSwitch startAsAdministrator = new PreferenceSwitch {
-            Name = "LaunchAsAdministrator", Text = "以管理员身份启动", AutoSize = true
+            Name = "LaunchAsAdministrator", Text = "仅提升妙控板按压识别与振动权限", AutoSize = true
         };
         private readonly CheckBox globalHaptics = new PreferenceSwitch(), previewEnabled = new PreferenceSwitch();
         private readonly CheckBox keepPreviewOpen = new PreferenceSwitch();
@@ -388,6 +363,7 @@ namespace TrackpadForceClick
             recentPresses.Click += delegate { ShowRecentPresses(); };
             testPulse.Click += delegate {
                 if (!hasFrame) { Report("请先用妙控板移动一下指针，再试振。"); return; }
+                if (padSession!=null) { SendPad(PadWire.Test); return; }
                 var profile = DriverProfile(lastBluetooth);
                 if (profile.CustomSettings != null) haptics.Fire(profile.CustomSettings.SecondStrength, lastBluetooth, lastDevice);
                 else if (profile.Index < 0) haptics.Fire(prefs.Strength, lastBluetooth, lastDevice);
@@ -485,7 +461,13 @@ namespace TrackpadForceClick
             UpdatePreviewRetentionOptions();
             if (!prefs.Enabled || !prefs.PreviewEnabled) CloseRetainedPreview();
             padSwitch.Checked = prefs.Enabled;
-            if (ready && sender == enabled) ApplyInputs();
+            if (ready && sender == enabled) { padFailed=false; ApplyInputs(); }
+            if (padSession!=null)
+            {
+                ++padEpoch; padDeep=padGap=false;
+                padSession.Send(CurrentPadSettings());
+            }
+            UpdatePadPermission();
             if (registered) RefreshFeatureStatus();
             else if(!prefs.Enabled)status.Text="";
             QueueSave();
@@ -523,6 +505,7 @@ namespace TrackpadForceClick
         }
         private void ReadStartup()
         {
+            bool prior=PadRequested;
             try
             {
                 appliedStartup = LoginStartup.Read();
@@ -534,11 +517,13 @@ namespace TrackpadForceClick
             }
             catch (Exception e) { appliedStartup = null; generalStatus.Text = status.Text = "无法读取启动设置：" + e.Message; }
             SyncStartupOptions();
+            UpdatePadPermission();
+            if (ready && (prior!=PadRequested || removingPad)) { removingPad=false; RestartPad(); }
         }
 
         private void SyncStartupOptions()
         {
-            startup.Enabled = startAsAdministrator.Enabled = appliedStartup != null;
+            startup.Enabled = startAsAdministrator.Enabled = !updatingStartup && appliedStartup != null;
             if (appliedStartup == null) return;
             startup.Checked = appliedStartup.Logon;
             startAsAdministrator.Checked = appliedStartup.Administrator;
@@ -546,44 +531,37 @@ namespace TrackpadForceClick
 
         private async void SetStartup()
         {
-            if (appliedStartup == null) return;
-            var desired = new StartupOptions(startup.Checked, startAsAdministrator.Checked);
-            ++reviewGeneration;
-            priorStartup.Enabled = cleanupStartup.Enabled = startup.Enabled = startAsAdministrator.Enabled = false;
-            var previous = await Task.Run(()=>LoginStartup.ReviewMigration());
-            if (IsDisposed || Disposing || exit) return;
-            if(previous.Found)
-            {
-                var result=StartupMigrationWindow.Review(this,previous,desired);
-                ReadStartup();
-                if(result!=null) Report(result);
-                priorStartup.Enabled=cleanupStartup.Enabled=true;
-                SyncStartupOptions();
-                DetectOldStartup();
-                return;
-            }
-            bool revokeManual = !desired.Administrator && !appliedStartup.Administrator &&
-                StartupMigration.Active(previous.Manual) && previous.Manual.IsCurrent;
-            bool enable = (!appliedStartup.Logon && desired.Logon) || (!appliedStartup.Administrator && desired.Administrator);
-            if (previous.Blocked != null || revokeManual || enable)
-            {
-                string detail = desired.Administrator ?
-                    "管理员启动会在任务计划程序中保存授权，并在 Program Files 中存放受保护的程序副本。" :
-                    "登录启动会在当前账户的注册表 Run 项中记录程序路径。";
-                string prompt = enable ? detail + "\n\n直接移动、覆盖或删除便携包可能留下这些项目。请先使用“移除启动项与管理员授权”，再从托盘退出。\n\n" : "";
-                if (revokeManual) prompt += "本包仍有手动管理员授权。保存本次启动设置会同时撤销该授权。\n\n";
-                if (previous.Blocked != null || MessageBox.Show(this, prompt + "继续保存吗？",
-                    "启动与权限", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
-                {
-                    if (previous.Blocked != null) Report(previous.Blocked);
-                    priorStartup.Enabled = cleanupStartup.Enabled = true;
-                    SyncStartupOptions();
-                    DetectOldStartup();
-                    return;
-                }
-            }
+            if (appliedStartup==null || updatingStartup) return;
+            var desired=new StartupOptions(startup.Checked,startAsAdministrator.Checked);
+            if (!BeginStartupChange()) return;
             try
             {
+                var previous = await Task.Run(()=>LoginStartup.ReviewMigration());
+                if (IsDisposed || Disposing || exit) return;
+                if(previous.Found)
+                {
+                    var result=StartupMigrationWindow.Review(this,previous,desired);
+                    ReadStartup();
+                    if(result!=null) Report(result);
+                    return;
+                }
+                bool revokeManual = !desired.Administrator && !appliedStartup.Administrator &&
+                    StartupMigration.Active(previous.Manual) && previous.Manual.IsCurrent;
+                bool enable = (!appliedStartup.Logon && desired.Logon) || (!appliedStartup.Administrator && desired.Administrator);
+                if (previous.Blocked != null || revokeManual || enable)
+                {
+                    string detail = desired.Administrator ?
+                        "仅妙控板按压识别与振动助手会使用管理员权限。Windows 将保存一次授权，并在 Program Files 下存放助手。托盘与文件预览始终使用普通权限。" :
+                        "登录启动会在当前账户的注册表 Run 项中记录程序路径。";
+                    string prompt = enable ? detail + "\n\n直接移动、覆盖或删除便携包可能留下这些项目。请先使用“移除启动项与管理员授权”，再从托盘退出。\n\n" : "";
+                    if (revokeManual) prompt += "本包仍有妙控板助手授权。保存本次启动设置会同时撤销该授权。\n\n";
+                    if (previous.Blocked != null || MessageBox.Show(this, prompt + "继续保存吗？",
+                        "启动与权限", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                    {
+                        if (previous.Blocked != null) Report(previous.Blocked);
+                        return;
+                    }
+                }
                 var change = LoginStartup.ApplyAsync(appliedStartup, desired, Application.ExecutablePath);
                 using (var notice = new CancellationTokenSource())
                 {
@@ -592,8 +570,11 @@ namespace TrackpadForceClick
                     if (stillWorking && !IsDisposed && !Disposing) Report("Windows 仍在更新启动设置，预览功能可以继续使用。");
                 }
                 await change;
+                if (exit || IsDisposed || Disposing) return;
+                bool changed=PadRequested!=desired.Administrator;
                 appliedStartup = desired;
-                Report("启动设置已更新，下次启动时生效。");
+                if (changed) RestartPad();
+                Report("启动设置已更新。文件预览始终使用普通权限。");
             }
             catch (Win32Exception e)
             {
@@ -601,7 +582,7 @@ namespace TrackpadForceClick
                     "启动设置更新失败：" + e.Message);
             }
             catch (Exception e) { Report("启动设置更新失败：" + e.Message); }
-            finally { if (!IsDisposed && !Disposing) { priorStartup.Enabled = cleanupStartup.Enabled = true; SyncStartupOptions(); DetectOldStartup(); } }
+            finally { EndStartupChange(); }
         }
         private void ShowSettings()
         {
@@ -638,7 +619,7 @@ namespace TrackpadForceClick
             }
             if(registered)
             {
-                permission=Haptics.Probe();
+                permission=padSession==null ? Haptics.Probe() : "";
                 lastAttached=RawPadInput.AttachedCount();
             }
             else lastAttached=0;
@@ -650,20 +631,22 @@ namespace TrackpadForceClick
 
         private void UpdatePadControls()
         {
-            bool attached=registered && !driverMissing && (lastAttached>0 || hasFrame);
+            bool connecting=padSession!=null && !PadElevated;
+            bool attached=registered && !connecting && !driverMissing && (lastAttached>0 || hasFrame);
             bool active=attached && hasFrame;
             installPad.Visible=driverMissing;
             recordRecentDeepPresses.Enabled=!driverMissing || recordRecentDeepPresses.Checked;
             testPulse.Enabled=active;
-            authorize.Enabled=attached && (!hasFrame || lastBluetooth) && permission=="蓝牙振动需要授权" && !haptics.SessionAccessActive;
+            authorize.Enabled=padSession==null && attached && (!hasFrame || lastBluetooth) && permission=="蓝牙振动需要授权" && !haptics.SessionAccessActive;
             padLine.Text="Magic Trackpad";
             padLine.Tone=driverMissing || driverReadError ? SettingsTheme.Warning : active ? SettingsTheme.Good : SettingsTheme.Muted;
             padLine.State=driverMissing ? "缺少驱动" : driverReadError ? "读取受限" : !prefs.Enabled ? "已关闭" :
-                !registered ? "未启动" : !attached ? "未连接" : !active ? "等待输入" : lastBluetooth ? "蓝牙" : "USB";
+                !registered ? "未启动" : connecting ? "连接中" : !attached ? "未连接" : !active ? "等待输入" : lastBluetooth ? "蓝牙" : "USB";
             padLine.Description=driverMissing ? "需要 MagicTrackpad2ForWindows v2.3。安装后请重新连接妙控板。" :
                 driverReadError ? "无法读取驱动配置，请检查权限后重新检测。" :
                 !prefs.Enabled ? "开启两段压感后即可接收输入。" :
                 !registered ? (padLock.Acquired ? "压力监听未启动，请重新检测。" : "等待独立版退出，随后自动启用。") :
+                connecting ? "正在连接妙控板助手，预览仍使用普通权限。" :
                 !attached ? "驱动已安装。请使用 USB 或蓝牙连接，当前设置会保留。" :
                 !active ? "请在妙控板上移动手指，收到压力数据后即可试振。" :
                 "已收到压力数据   ·   单指按下后继续加力，进入第二段。";
@@ -677,11 +660,11 @@ namespace TrackpadForceClick
                 access.Text=driverMissing ? "安装驱动后可使用第二段反馈。" : "收到设备输入后可试振。";
                 return;
             }
-            string stage=gesture.IsDeep ? "第二段" : button ? "第一段" : "未按下";
+            string stage=IsDeep ? "第二段" : button ? "第一段" : "未按下";
             live.Text=string.Format("当前压力  {0}      峰值  {1}      触点  {2}      {3}",pressure,maxPressure,contacts,stage);
             UpdateProfileLabel(lastBluetooth || !hasFrame);
             pressureBar.Value=Math.Max(0, Math.Min(255,pressure));
-            access.Text=active && !lastBluetooth ? "USB 连接，无需蓝牙授权" :
+            access.Text=PadElevated ? "按压与振动助手已授权" : active && !lastBluetooth ? "USB 连接，无需蓝牙授权" :
                 haptics.SessionAccessActive ? "本次会话已授权振动" : permission;
         }
 
@@ -724,6 +707,7 @@ namespace TrackpadForceClick
             }
             UpdateTransportProfile(0, snapshot.Usb, result, result != null && result.UsbReloaded);
             UpdateTransportProfile(1, snapshot.Bluetooth, result, result != null && result.BluetoothReloaded);
+            if (padSession!=null) padSession.Send(CurrentPadSettings());
             UpdateProfileLabel(lastBluetooth || !hasFrame);
         }
 
@@ -779,15 +763,25 @@ namespace TrackpadForceClick
         private void RegisterPad()
         {
             if (driverMissing || !prefs.Enabled || !padLock.Acquired) return;
+            if (padSession!=null) return;
+            if (PadRequested && !padFailed)
+            {
+                haptics.Cancel();
+                haptics.EndSessionAccess();
+                ++padEpoch;
+                RawPadInput.ForgetAll();
+                padSession=new PadSession(this,CurrentPadSettings(),lastPadStop);
+                registered=true;
+                UpdatePadPermission();
+                padSession.Start();
+                return;
+            }
             try { RawPadInput.Register(Handle); registered = true; }
             catch (Exception e) { registered = false; Report("压力监听启动失败：" + e.Message); }
         }
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
-            // Accept only the settings-reveal notification from a normal double-click.
-            if (!layoutOnly && LoginStartup.IsAdministrator && Program.Reveal != 0)
-                ChangeWindowMessageFilterEx(Handle, Program.Reveal, 1, IntPtr.Zero);
             if (ready) RegisterPad();
         }
         private void OnPowerChange(object sender, PowerModeChangedEventArgs e)
@@ -798,7 +792,18 @@ namespace TrackpadForceClick
         private void DispatchReset(bool register)
         {
             if (IsDisposed || !IsHandleCreated) return;
-            try { BeginInvoke(new Action(delegate { DismissAll(); if (register) RegisterPad(); })); } catch (InvalidOperationException) { }
+            try
+            {
+                BeginInvoke(new Action(delegate {
+                    DismissAll();
+                    if (!register) return;
+                    // Keep the same scheduler instance. Starting another during shutdown
+                    // can be ignored by the task's single-instance policy.
+                    if (PadElevated) SendPad(PadWire.Resume);
+                    else if (padSession==null) RestartPad();
+                }));
+            }
+            catch (InvalidOperationException) { }
         }
         private void CloseRetainedPreview()
         {
@@ -850,7 +855,7 @@ namespace TrackpadForceClick
         }
         private void ResetCycle()
         {
-            gesture.Reset(); EndPress(); CancelPendingRetainedPreview();
+            ResetAgent(); gesture.Reset(); EndPress(); CancelPendingRetainedPreview();
         }
         private PreviewCoordinator.Request waitingPress;
         private void StopActivationWait()
@@ -865,7 +870,7 @@ namespace TrackpadForceClick
         {
             PadFrame frame = pendingDeep;
             int elapsed = unchecked(Environment.TickCount - deepAt);
-            if (waitingPress == null || !waitingPress.Pending || frame == null || origin == null || !prefs.Enabled || !prefs.PreviewEnabled || !gesture.IsDeep || gesture.Device != frame.Device ||
+            if (waitingPress == null || !waitingPress.Pending || frame == null || origin == null || !prefs.Enabled || !prefs.PreviewEnabled || !IsDeep || (padSession==null ? gesture.Device : lastDevice) != frame.Device ||
                 Control.ModifierKeys != Keys.None || (GetAsyncKeyState(2) & 0x8000) != 0)
             {
                 StopActivationWait(); return;
@@ -874,7 +879,7 @@ namespace TrackpadForceClick
             {
                 StopActivationWait(); Report("已识别重按，未能及时确认按下位置所在的文件列表。"); return;
             }
-            if (gesture.WaitingForHeldContact) return;
+            if (WaitingContact) return;
             var target = origin.CaptureTarget();
             if (target != null)
             {
@@ -893,9 +898,12 @@ namespace TrackpadForceClick
                     }
                     if (cycle == ticket && prefs.Enabled && prefs.PreviewEnabled)
                     {
-                        gesture.HoldThroughContactGap();
-                        if (gesture.IsDeep && !gesture.WaitingForHeldContact && prefs.PlaysSecondStage(true))
-                            FireDeepPress(profile, frame);
+                        if (padSession==null) gesture.HoldThroughContactGap();
+                        if (IsDeep && !WaitingContact && prefs.PlaysSecondStage(true))
+                        {
+                            if (padSession!=null) SendPad(PadWire.Presented);
+                            else FireDeepPress(profile,frame);
+                        }
                     }
                 }, present));
                 if (opening != null) opening.Closed += delegate {
@@ -917,16 +925,21 @@ namespace TrackpadForceClick
         }
         private void OnFrame(PadFrame f)
         {
-            if (prefs.ReceivesDeepPresses && gesture.Device != IntPtr.Zero && gesture.Device != f.Device) return;
+            HandlePadFrame(f,null);
+        }
+        private void HandlePadFrame(PadFrame f,int[] remote)
+        {
+            if (remote==null && prefs.ReceivesDeepPresses && gesture.Device != IntPtr.Zero && gesture.Device != f.Device) return;
             bool before = button;
             hasFrame = true; lastDevice = f.Device; lastBluetooth = f.Bluetooth;
-            lastInputTick = Environment.TickCount;
+            lastInputTick = remote==null ? Environment.TickCount : remote[3];
             pressure = f.Pressure; contacts = f.Count; button = f.Button;
-            if (button) maxPressure = before ? Math.Max(maxPressure, pressure) : pressure;
+            if (remote!=null && (button || before)) maxPressure=remote[15];
+            else if (button) maxPressure = before ? Math.Max(maxPressure, pressure) : pressure;
             if (!prefs.ReceivesDeepPresses) return;
             Point pt = Cursor.Position;
             var profile = pressProfile ?? DriverProfile(f.Bluetooth);
-            var a = gesture.Update(f, profile.Threshold, profile.Rise, pt.X, pt.Y, profile.PressureCeiling, profile.CustomSettings != null);
+            var a = remote!=null ? (GestureAction)remote[0] : gesture.Update(f, profile.Threshold, profile.Rise, pt.X, pt.Y, profile.PressureCeiling, profile.CustomSettings != null);
             if (gesture.WaitingForHeldContact) { if (!contactWatch.Enabled) contactWatch.Start(); }
             else if (contactWatch.Enabled) contactWatch.Stop();
             if (a == GestureAction.Down)
@@ -934,20 +947,23 @@ namespace TrackpadForceClick
                 EndPress();
                 CancelPendingRetainedPreview();
                 pressProfile = profile;
-                int now = Environment.TickCount;
+                int now = lastInputTick;
                 firstAfterPause = previousPressTick == 0 || unchecked((uint)(now-previousPressTick)) >= 15000;
                 previousPressTick = now;
                 pressHistory.Begin(now);
                 pressBaseline = f.Pressure; crossedDeep = false;
                 if (prefs.PreviewEnabled)
                 {
-                    origin = ExplorerActivation.CaptureDown(previews.CoveringWindow);
+                    origin = remote==null ? ExplorerActivation.CaptureDown(previews.CoveringWindow) :
+                        ExplorerActivation.CaptureAgentDown(previews.CoveringWindow,new Point(remote[4],remote[5]),
+                            HandleAt(remote,11),HandleAt(remote,13),remote[3]);
                     if (origin != null) prepared = Preview.Prepare(origin.CaptureTarget());
                 }
             }
             else if (a == GestureAction.DeepRelease)
             {
                 StopActivationWait();
+                if (remote!=null) return;
                 // Keep Peek open at stage 1. FireRelease pairs only with an accepted
                 // deep press on this device; the physical button-up has its own haptic.
                 if (profile.CustomSettings != null) haptics.FireRelease(profile.CustomSettings.DeepReleaseStrength, f.Bluetooth, f.Device);
@@ -966,15 +982,14 @@ namespace TrackpadForceClick
                 crossedDeep = true;
                 if (prefs.PlaysSecondStage(false))
                 {
-                    gesture.HoldThroughContactGap();
-                    FireDeepPress(profile, f);
+                    if (remote==null) { gesture.HoldThroughContactGap(); FireDeepPress(profile, f); }
                 }
                 else if (origin == null)
                 {
                     if (Visible) Report("已识别重按。两段反馈仅随文件预览启用。");
                     return;
                 }
-                deepAt = Environment.TickCount;
+                deepAt = lastInputTick;
                 pressHistory.Recognize(deepAt);
                 if (origin != null)
                 {
@@ -1015,19 +1030,19 @@ namespace TrackpadForceClick
                         ShowSettings();
                         Report("当前由妙控板两段压感处理输入。退出后可启动妙控板深按预览。");
                     }
-                    else if (registered && m.Msg == 0xFF)
+                    else if (registered && padSession==null && m.Msg == 0xFF)
                     {
                         for (var f = RawPadInput.Read(m.LParam); f != null; f = f.Next) OnFrame(f);
                     }
-                    else if (registered && m.Msg == 0xFE)
+                    else if (registered && padSession==null && m.Msg == 0xFE)
                     {
                         if (gesture.Device != IntPtr.Zero) ResetCycle();
-                        if (m.WParam.ToInt32() == 2 && lastDevice == m.LParam)
+                        if (m.WParam.ToInt64() == 2 && lastDevice == m.LParam)
                         {
                             hasFrame = button = false; contacts = pressure = 0; lastDevice = IntPtr.Zero;
                         }
                         RawPadInput.Forget(m.LParam);
-                        if (m.WParam.ToInt32() == 1)
+                        if (m.WParam.ToInt64() == 1)
                         {
                             bool? bluetooth = RawPadInput.TransportOf(m.LParam);
                             if (bluetooth.HasValue) ReconnectDriverProfile(bluetooth.Value, DriverSettingsStore.Read());
@@ -1048,7 +1063,9 @@ namespace TrackpadForceClick
                 Hide(); return;
             }
             exit = true;
+#if CHECKS
             if (updateSignal!=null) updateSignal.Dispose();
+#endif
             if (saveTimer.Enabled) SaveNow();
             Application.Idle -= PreparePreviewSurface;
             if (pickerForegroundHook != IntPtr.Zero)
